@@ -1,0 +1,85 @@
+Panels:
+  - Class: rviz/Displays
+    Name: Displays
+  - Class: rviz/Views
+    Name: Views
+Visualization Manager:
+  Class: ""
+  Displays:
+    - Class: rviz/Grid
+      Enabled: true
+      Name: Grid
+      Cell Size: 1
+      Plane Cell Count: 20
+    - Class: rviz/MarkerArray
+      Enabled: true
+      Name: 01_管道标记（轴线+圆柱+文字）
+      Topic: /pipe_detector2/markers
+      Queue Size: 2
+    - Class: rviz/PointCloud2
+      Enabled: true
+      Name: 02_管道上的点
+      Topic: /pipe_detector2/cylinder_points
+      Style: Points
+      Size (Pixels): 5
+      Color Transformer: FlatColor
+      Color: 255; 40; 40
+      Decay Time: 0
+      Queue Size: 2
+    - Class: rviz/PoseArray
+      Enabled: true
+      Name: 03_管道位姿
+      Topic: /pipe_detector2/poses
+      Color: 0; 255; 0
+      Queue Size: 2
+    - Class: rviz/PointCloud2
+      Enabled: true
+      Name: 04_场景点云（2cm 稀疏版，安全）
+      Topic: /pipe_detector2/viz_cloud
+      Style: Points
+      Size (Pixels): 6
+      Color Transformer: FlatColor
+      Color: 220; 225; 235
+      Decay Time: 0
+      Queue Size: 2
+    - Class: rviz/PointCloud2
+      Enabled: false
+      Name: 90_累积点云（很吃显卡，默认关闭）
+      Topic: /pipe_detector2/accumulated
+      Style: Points
+      Size (Pixels): 1
+      Color Transformer: AxisColor
+      Decay Time: 0
+      Queue Size: 2
+    - Class: rviz/PointCloud2
+      Enabled: false
+      Name: 91_去平面后点云（默认关闭）
+      Topic: /pipe_detector2/no_planes
+      Style: Points
+      Size (Pixels): 1
+      Color Transformer: AxisColor
+      Decay Time: 0
+      Queue Size: 2
+  Global Options:
+    Background Color: 45; 45; 45
+    Fixed Frame: livox_frame
+    Frame Rate: 10
+  Tools:
+    - Class: rviz/MoveCamera
+    - Class: rviz/FocusCamera
+  Views:
+    Current:
+      Class: rviz/Orbit
+      Distance: 8
+      Focal Point:
+        X: 1.5
+        Y: 0
+        Z: 0.8
+      Pitch: 0.35
+      Yaw: 3.14
+      Name: Current View
+Window Geometry:
+  Height: 900
+  Width: 1400
+  Displays:
+    collapsed: false

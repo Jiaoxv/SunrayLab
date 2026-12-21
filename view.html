@@ -1,0 +1,60 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>管网巡检 | Gazebo 双场景联调</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#edf3f4;color:#153446;font:15px/1.65 "Microsoft YaHei",sans-serif}main{width:min(1170px,95%);margin:25px auto}h1,h2,p{margin:0}h1{font-size:29px;letter-spacing:.02em}h2{font-size:17px}small,footer{color:#537282;font-size:13px}b,.k{color:#04796f}.k{letter-spacing:.1em;font-size:12px;font-weight:bold}.bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}.buttons{display:flex;gap:6px}button{border:1px solid #cbdedf;background:white;padding:9px 14px;border-radius:8px;color:#15495a;cursor:pointer;font:inherit;font-size:14px}button.on,button:hover{background:#096f68;color:white;border-color:#096f68}button:disabled{opacity:.4;pointer-events:none}
+.grid{display:grid;grid-template-columns:2fr 1fr;gap:16px;margin:18px 0}article,aside{background:white;border:1px solid #dae7e9;border-radius:15px;min-width:0;padding:20px}aside{display:flex;flex-direction:column;justify-content:space-between;gap:15px}canvas{display:block;width:100%;height:auto}input{accent-color:#06796c;flex:auto;min-width:70px}.legend{font-size:13px;color:#4d6571;margin-top:7px}strong{display:block;font:600 23px/1.6 Consolas,monospace}.status{background:#e5f5f1;padding:14px;border-radius:9px}.controls{margin-bottom:16px}table{border-collapse:collapse;width:100%;font-size:14px}td,th{text-align:left;border-bottom:1px solid #e0e8eb;padding:6px 3px}td:last-child{text-align:right}footer{margin-bottom:26px}#note{font-size:14px;margin-top:6px}
+@media(max-width:850px){.grid{grid-template-columns:1fr}article,aside{padding:12px}h1{font-size:22px}}
+</style><main>
+<div class="bar"><div><div class="k">GAZEBO 11　 /　 ROS NOETIC　 /　 PCL</div><h1>管网巡检 · 从绕障到复查</h1></div><div class="buttons"><button id="a">固定三柱</button><button id="b" class="on">途中加柱</button></div></div>
+<div class="grid"><article>
+<div class="bar"><h2>轨迹与扫描点</h2><label><input type="checkbox" checked id="cloud"> 显示下视点云</label></div>
+<div class="legend">深蓝管线　<span style="color:#027971">绿色巡检</span>　<span style="color:#9559b9">紫色复查</span>　<span style="color:#ba572d">橙色障碍</span>　蓝点为机体</div>
+<canvas id="map" width="1440" height="780"></canvas>
+<div class="bar controls"><button id="play" class="on">播放</button><input type="range" id="t" min="0" aria-label="仿真时间"><b id="clock"></b></div>
+<div class="bar"><h2>气体探头信号</h2><small>绿色为模拟采样，橙色为全程拟合</small></div>
+<canvas id="gas" width="1440" height="270"></canvas>
+<div class="bar"><button id="jump">第 9 秒加柱</button><button id="check">首次反演</button><button id="end">查看结局</button></div>
+</article><aside>
+<div><h2 id="phase"></h2><div class="bar"><div><small>时间 / s</small><strong id="when"></strong></div><div><small>浓度 / sim</small><strong id="val"></strong></div></div><small id="xy"></small></div>
+<div class="status"><b id="status"></b><p id="note"></p></div>
+<div><h2>全程汇总</h2><table id="facts"></table></div>
+<div><h2>沿管里程定位</h2><table id="sources"></table><small>误差容限为 0.25 m。真值仅用于事后评估。</small></div>
+</aside></div><footer>太原理工大学 · 低空智联城市燃气管网智慧巡检无人机开发<br>本页回放 Gazebo 简化机体的实际仿真记录，使用射线扫描、局部可见图规划和模拟气样。点云为每四个保留点取一个，仅作显示。未用真实飞控、真实燃气或实飞数据。</footer></main>
+<script>
+const db=__DATA__,el=id=>document.getElementById(id),sl=el('t'),X=x=>30+x*124,Y=y=>301-y*124;
+let d,extra,timer=null;
+function ctx(id){let c=el(id).getContext('2d');c.setTransform(2,0,0,2,0,0);c.clearRect(0,0,720,400);c.font='13px Arial';return c}
+function line(c,pts,col,w){c.strokeStyle=col;c.lineWidth=w;c.lineJoin='round';c.beginPath();pts.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));c.stroke()}
+function dot(c,x,y,r,col){c.beginPath();c.fillStyle=col;c.arc(x,y,r,0,7);c.fill()}
+function table(id,data){el(id).innerHTML=data.map(v=>'<tr>'+v.map(t=>'<td>'+t+'</td>').join('')+'</tr>').join('')}
+function show(){
+const i=+sl.value,r=d.rows[i],t=r[0],j=d.rows.findIndex(x=>x[10]),review=i>=j;
+const seen=d.events.filter(e=>e[0]<=t+.0001),found=seen.filter(e=>e[1]=='scan'),arr=seen.filter(e=>e[1]=='arrive');
+el('clock').textContent=t.toFixed(1)+' / '+d.m.duration.toFixed(1)+' s';
+el('phase').textContent=i===+sl.max?'任务结束':review?'复查疑似源 '+Math.min(2,arr.length-5):'沿管巡检';
+el('when').textContent=t.toFixed(1);el('val').textContent=r[7].toFixed(3);el('xy').textContent='机体位置 ('+r.slice(1,4).map(v=>v.toFixed(2)).join(', ')+') m';
+el('status').textContent='已发现 '+found.length+' 根柱　·　已到访 '+arr.length+' 个目标';
+el('note').textContent=review?'首轮定位已完成，按拟合强度和已知障碍选择复查点。':extra&&t>=9?'第 4 根柱进入原路径，规划器根据新扫描调整绕行方向。':'规划器只接收管线顶点与当前扫描，不预先读取柱体位置。';
+const m=ctx('map');m.fillStyle='#f1f6f8';m.fillRect(30,16,665,348);
+for(let k=0;k<=5;k++){line(m,[[X(k),16],[X(k),364]],'#d4e4e8',1);m.fillStyle='#507285';m.fillText(k,X(k),381)}
+for(let k=0;k<=2;k++){line(m,[[30,Y(k)],[695,Y(k)]],'#d4e4e8',1);m.fillStyle='#507285';m.fillText(k,12,Y(k)+4)}m.fillText('m',675,380)
+line(m,db.pipe.map(p=>[X(p[0]),Y(p[1])]),'#193c51',7)
+d.m.obstacles.forEach(([x,y,r],k)=>{if(k===3&&t<9)return;dot(m,X(x),Y(y),r*124,k===3?'#bf4538':'#d07849');m.fillStyle='white';m.fillText(k+1,X(x)-4,Y(y)+4)})
+const path=d.rows.slice(0,i+1).map(v=>[X(v[1]),Y(v[2])]);line(m,path.slice(0,j),'#02aa87',3.5);if(review)line(m,path.slice(j-1),'#9759be',3.5)
+if(review)for(const [x,y] of d.m.waypoints.slice(6)){dot(m,X(x),Y(y),7,'#9759be');dot(m,X(x),Y(y),3,'white')}
+if(el('cloud').checked){m.fillStyle='#e9b234';for(const p of d.dots[Math.floor(i/4)]||[])m.fillRect(X(p[0])-1,Y(p[1])-1,2,2)}
+dot(m,X(r[1]),Y(r[2]),10,'white');dot(m,X(r[1]),Y(r[2]),7,'#155997');
+const g=ctx('gas'),gx=k=>30+665*k/(d.rows.length-1),pk=Math.max(...d.rows.map(v=>v[7]),...d.pred);
+line(g,[[30,12],[30,112],[695,112]],'#b8ccd2',1);
+g.fillStyle='#44677c';g.fillText(pk.toFixed(1),3,20);g.fillText('0 s',30,129);g.fillText(d.m.duration.toFixed(1)+' s',650,129);
+line(g,d.rows.map((v,k)=>[gx(k),112-94*v[7]/pk]),'#078c81',3);
+line(g,d.pred.map((v,k)=>[gx(k),112-94*v/pk]),'#eb8d42',1.5);line(g,[[gx(i),10],[gx(i),112]],'#204c65',2)
+}
+function pause(){clearInterval(timer);timer=null;el('play').textContent='播放'}
+function seek(i){pause();sl.value=i;show()}
+function mode(e){extra=e;d=e?db.surprise:db.static;el('b').classList.toggle('on',e);el('a').classList.toggle('on',!e);el('jump').disabled=!e;sl.max=d.rows.length-1;
+table('facts',[['巡检时长',d.m.audit.duration_s.toFixed(1)+' s'],['复查后总时长',d.m.duration.toFixed(1)+' s'],['扫描帧 / 确认管段',d.m.scans+' / '+d.m.segments.length],['最小水平净距',(100*d.m.audit.min_clearance_m).toFixed(1)+' cm'],['规划次数（含切换目标）',d.m.plans]]);
+table('sources',[['设定值','首轮估计','复查后'],...[.62,3.62].map((x,k)=>[x,d.first[k],d.m.estimates.slice().sort((a,b)=>a-b)[k]].map(v=>v==null?'—':v.toFixed(3)+' m'))]);seek(e?90:0)}
+el('play').onclick=()=>{if(timer)return pause();if(+sl.value===+sl.max)seek(0);const start=performance.now()-100*sl.value;el('play').textContent='暂停';timer=setInterval(()=>{sl.value=Math.floor((performance.now()-start)/100);show();if(+sl.value===+sl.max)pause()},80)};
+sl.oninput=()=>seek(sl.value);el('cloud').onchange=show;el('a').onclick=()=>mode(false);el('b').onclick=()=>mode(true);el('jump').onclick=()=>seek(90);el('check').onclick=()=>seek(d.rows.findIndex(v=>v[10]));el('end').onclick=()=>seek(sl.max);mode(true)
+</script></html>

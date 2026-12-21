@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>外墙管网观测复核 · Sunray-150</title>
+<style>
+*{box-sizing:border-box}
+body{font:15px/1.6 "Segoe UI","Microsoft YaHei",sans-serif;margin:0;background:#f1f5f7;color:#152f3e;font-variant-numeric:tabular-nums}
+main{max-width:1260px;margin:auto;padding:28px 32px}
+header,.bar,.legend,.kv,.split{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+h1,h2,p{margin:0}h1{font-size:27px;letter-spacing:.6px}h2{font-size:17px}
+.brand{font:600 12px/2 Consolas,monospace;letter-spacing:2px;color:#087c79}
+small,.sub{font-size:13px;color:#566d7c}
+select,button,input{cursor:pointer;font:inherit;accent-color:#008b83}
+select{max-width:100%;background:#fff;padding:10px;border:1px solid #c9d8df;color:#173343;border-radius:8px}
+#status{font-size:13px;text-align:right;margin-top:3px}
+.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:20px 0 15px}
+article,section{background:#fff;border:1px solid #dce5ea;border-radius:12px}
+article{padding:14px 20px}strong{display:block;font-size:28px;letter-spacing:-.5px}
+article:first-child{background:#006e69;color:white;border-color:#006e69}
+article:first-child small{color:#d4f3ee}
+.layout{display:grid;grid-template-columns: minmax(0,1fr) 300px;gap:14px}
+section{padding:18px 21px;min-width:0}
+.chart{background:#102c3b;color:white;border-color:#102c3b}
+.chart label,.legend{font-size:13px;color:#c9dfe8}
+.legend{justify-content:flex-start;gap:18px;margin:7px 0 2px}
+.legend i{display:inline-block;width:19px;height:5px;vertical-align:middle;background:#4fdfc3;margin-right:6px}
+.legend .ref{height:0;border-top:2px dashed #91a6b5;background:none}
+.legend .tee{background:transparent;border:2px solid #ffbc69;border-radius:50%;height:11px;width:11px}
+svg{width:100%;display:block;margin:8px 0;overflow:visible}
+#rows{display:grid;gap:5px;margin:10px 0 15px}
+.row{background:white;border:1px solid transparent;border-radius:6px;padding:5px 8px;color:inherit;text-align:left;font-size:13px}
+.row[aria-pressed=true],.row:hover{background:#e9f7f5;border-color:#94d3ca}
+.track{background:#d8e3e8;height:5px;border-radius:6px;margin-top:4px}
+.track div{height:100%;background:#029787;border-radius:6px}
+.kv{font-size:13px;margin:3px 0;gap:4px}
+.kv span:first-child{color:#536b78}
+hr{height:1px;border:0;background:#dce5ea;margin:11px 0}
+#detail{font-size:13px;min-height:90px}
+footer{margin:16px 1px;color:#506973;font-size:13px;line-height:1.8}
+#note{color:#a8c1ce;font-size:13px}
+#export{background:#fff;color:#126d6d;border:1px solid #a7cbc9;border-radius:7px;padding:6px 13px;font-size:13px}
+@media(max-width:900px){main{padding:18px}.layout{grid-template-columns:1fr}.cards{grid-template-columns:repeat(2,minmax(0,1fr))}#rows{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:540px){main{padding:12px}article,section{padding:12px}.cards{gap:8px}strong{font-size:23px}h1{font-size:23px}header>div{max-width:100%}.legend{gap:10px}#status{text-align:left}#rows{grid-template-columns:1fr}}
+</style>
+<main>
+<header><div><div class="brand">SUNRAY-150 &nbsp; / &nbsp; SITL</div><h1>外墙管网观测复核</h1></div>
+<div><select id="run" aria-label="选择仿真记录"></select><div id="status"></div></div></header>
+<div class="cards" id="cards"></div>
+<div class="layout">
+<section class="chart">
+<div class="bar"><h2>沿墙立面</h2><label><input type="checkbox" id="show" checked> 叠加评分用立管真值</label></div>
+<div class="legend"><span><i></i>多帧支持</span><span><i class="tee"></i>连接候选</span><span id="known"><i class="ref"></i>立管真值</span></div>
+<svg viewBox="0 0 830 448" role="img" aria-label="沿墙方向和高度上的管网观测结果" id="plot"></svg>
+<p id="note"></p></section>
+<section><div class="split"><h2>立管观测长度</h2><small>按真值编号</small></div>
+<div id="rows"></div>
+<hr><div id="detail"></div></section>
+</div>
+<footer><div class="bar"><b>仿真记录 · 离线复核</b><button id="export">导出当前管网 JSON</button></div>
+<p>每根立管按 7.5 cm 分段，至少两帧支持的连续区间才计入长度。未观测部分保持空白。图中连接点由几何关系推断，未验证实际连通性。</p>
+<p>评分阶段才读取参考位置与管网清单。位置误差只统计已配准的采样帧，按首帧参考位置对齐沿墙坐标。长度占比只针对所选外墙的立管，不含其他管段。</p>
+</footer>
+</main>
+<script>
+const runs=__RUN_DATA__;
+const $=id=>document.getElementById(id);
+const fmt=(x,n=2)=>x.toFixed(n), pct=x=>fmt(100*x,1)+'%';
+let idx=0, focusIndex=0;
+for(const [i,r] of runs.entries()){
+ const hasPair=runs.some(p=>p.score.run===r.score.run && p.graph.before_s!==null);
+ const name=r.graph.before_s!==null?'仅低位':r.source.simulation_exit?'中断样本':hasPair?'双高度':r.score.risers_matched===6?'六立管':'短程';
+ $('run').add(new Option((r.score.side==='west'?'西墙':'东墙')+name+'  ·  '+r.score.run,i))
+}
+function draw(){
+ const {score:s,graph:g,source:m}=runs[idx], risers=s.risers;
+ const active=risers[focusIndex], ref=$('show').checked;
+ $('status').textContent=g.before_s!==null?'同批次对照 · 截止 '+g.before_s+' s':m.simulation_exit?'任务中断 · 仅用已记录帧':'已完成的历史仿真';
+ $('status').style.color=m.simulation_exit?'#a84916':'#05756b';
+ const cards=[['立管长度占比',pct(s.support_ratio),fmt(s.supported_m,3)+' / '+fmt(s.total_m,2)+' m'],
+ ['立管匹配',s.risers_matched+' / '+risers.length,s.tee_matches+' 个向上三通匹配'],
+ ['成功配准',s.registered+' / '+s.frames,'跳过 '+g.rejected.length+' 帧'],
+ ['离线位置均方根误差',fmt(s.rmse_m*100)+' cm','最大 '+fmt(s.peak_error_m*100)+' cm']];
+ $('cards').innerHTML=cards.map(([name,value,subtitle])=>'<article><small>'+name+'</small><strong>'+value+'</strong><small>'+subtitle+'</small></article>').join('');
+ $('rows').innerHTML=risers.map((a,i)=>'<button class="row" aria-pressed="'+(i===focusIndex)+'" data-id="'+i+'"><div class="kv"><b>'+a.id+'</b><span>'+fmt(a.observed_m,3)+' m</span><span>'+pct(a.observed_m/a.length)+'</span></div><div class="track"><div style="width:'+pct(a.observed_m/a.length)+'"></div></div></button>').join('');
+ $('rows').querySelectorAll('button').forEach(b=>b.onclick=()=>{focusIndex=+b.dataset.id;draw();$('rows').children[focusIndex].focus({preventScroll:true})});
+ const a=g.axes.find(a=>a.id===active.axis);
+ const kv=(k,v)=>'<div class="kv"><span>'+k+'</span><b>'+v+'</b></div>';
+ $('detail').innerHTML='<b>'+active.id+'  ·  '+(a?a.id:'未匹配')+'</b>'+(a?kv('轴线支持帧数',a.frames)+kv('拟合直径',fmt(2000*a.radius,1)+' mm')+kv('未覆盖长度',fmt(active.length-active.observed_m,3)+' m')+'<div class="sub">待复查高度（m）<br>'+(active.gaps.map(([l,h])=>fmt(l,3)+' – '+fmt(h,3)).join('　')||'无')+'</div>':'<p class="sub">此批次没有匹配到该立管。</p>');
+ const X=x=>56+(x+2.8)*36.5, Z=z=>397-z*40;
+ const line=(a,b,c,d,color,w,dash='')=>'<line x1="'+X(a)+'" y1="'+Z(b)+'" x2="'+X(c)+'" y2="'+Z(d)+'" stroke="'+color+'" stroke-width="'+w+'" stroke-dasharray="'+dash+'"/>';
+ const label=(x,y,s,c='#acc6d2',size=14)=>'<text text-anchor="middle" x="'+x+'" y="'+y+'" fill="'+c+'" font-size="'+size+'">'+s+'</text>';
+ let svg='';
+ for(let z=0;z<=9;z++){svg+=line(-2.8,z,17.9,z,'#274755',1)+label(34,Z(z)+5,z)}
+ for(let y=-2;y<=16;y+=2){svg+=line(y,0,y,9,'#274755',1)+label(X(y),Z(0)+22,y)}
+ svg+=label(55,17,'高度 / m')+label(430,444,'沿墙距离 / m');
+ if(ref)for(const w of risers){
+   const x=w.xyz[1],on=w===active;
+   svg+=line(x,w.xyz[2],x,w.top,on?'#fff':'#8ba5b4',2,'5 6')+label(X(x),Z(w.top)-8,w.id,on?'#fff':'#8ba5b4',15);
+ }
+ for(const t of g.axes){
+   const on=t.id===active.axis,col=on?'#fff':'#4fdfc3';
+   for(const [l,h] of t.spans)svg+=t.direction==='vertical'?line(t.cross,l,t.cross,h,col,on?7:5):line(l,t.cross,h,t.cross,col,5);
+   if(!ref&&t.direction==='vertical')svg+=label(X(t.cross),Z(Math.max(...t.spans.map(p=>p[1])))-11,t.id,col,13)
+ }
+ for(const c of g.candidates)svg+='<circle cx="'+X(c.xyz[1])+'" cy="'+Z(c.xyz[2])+'" r="6" stroke="#ffbc69" stroke-width="3" fill="#102c3b"/>';
+ $('plot').innerHTML=svg;
+ $('known').hidden=!ref;
+ $('note').textContent=(a?'白色高亮为所选立管。':'所选立管未匹配。')+(g.rejected.length?'有 '+g.rejected.length+' 帧缺少可靠观测或配准依据，已跳过。':'本批所有采样帧均已配准。');
+}
+$('run').onchange=()=>{idx=+$('run').value;focusIndex=0;draw()};
+$('show').onchange=draw;
+$('export').onclick=()=>{
+ const data=runs[idx].graph,link=document.createElement('a');
+ link.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+ link.download=data.run+(data.before_s===null?'':'-low')+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1500)
+};
+draw();
+</script>
+</html>

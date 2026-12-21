@@ -1,0 +1,60 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>居民楼立管巡检 | Sunray 150</title>
+<style>
+*{box-sizing:border-box}body{background:#eef2f1;margin:0;color:#153642;font:15px/1.6 "Microsoft Yahei",sans-serif}
+main{max-width:1200px;margin:24px auto;padding:0 22px}header,.bar,.line{display:flex;align-items:center;justify-content:space-between;gap:15px;flex-wrap:wrap}small{color:#39736f;font:600 13px Consolas,monospace;letter-spacing:2px}h1{font-size:27px;letter-spacing:1px;margin:2px 0 12px}section,aside{background:white;border-radius:15px;padding:16px 20px}section{color:#d7f0ef;background:#112f3d}select,button{border:none;padding:10px 16px;border-radius:7px;color:#143644;font:inherit}button{background:#5ee4bb;cursor:pointer;font-weight:bold}select{background:white;border:1px solid #c2d6d5}.grid{display:grid;grid-template-columns:1.95fr 1fr;gap:15px}.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:14px 0}.stats div{background:white;border-radius:12px;padding:12px 18px;color:#53707a}.stats b{font:600 25px Consolas;display:block;color:#193f48}canvas{display:block;width:100%}#depth{image-rendering:pixelated;border-radius:6px;aspect-ratio:4/3;margin:14px 0 8px}#seek{flex:1;min-width:100px;accent-color:#59dab9}#stamp{font:16px Consolas}#panel{margin-top:14px}.muted,p{font-size:13px;color:#577079}#state{color:#66eac8}strong{font-size:16px}.key{font-size:13px}#phase{color:#087966}#range{height:6px;background:linear-gradient(90deg,#ffd363,#28bea9,#21355c);border-radius:6px}
+@media(max-width:800px){.grid{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}main{padding:0 10px}section{padding:12px}h1{font-size:23px}}
+</style>
+<main><header><div><small>APARTMENT 140　 /　 SUNRAY 150　 ·　 PX4 SITL</small><h1>居民楼西侧 · 燃气管网巡检回放</h1></div><select id="selectRun"></select></header>
+<div class="grid"><section><div class="line"><strong id="state"></strong><span class="key">青色 融合定位　白色 真值　黄色 管道　橙色 障碍</span></div>
+<canvas id="map" width="900" height="465"></canvas>
+<div class="bar"><button id="play">播放</button><input type="range" id="seek" min="0" step="any"><span id="stamp"></span><select id="rate"><option>1×</option><option selected>3×</option><option>6×</option></select></div></section>
+<aside><div class="line"><strong>前视深度图</strong><span id="frame" class="muted"></span></div><canvas id="depth" width="160" height="120"></canvas><div id="range"></div><div class="line muted"><span>近　0 m</span><span>黑色为无效像素</span><span>远　≥ 6 m</span></div><div id="values" class="muted"></div></aside></div>
+<div class="stats" id="stats"></div>
+<aside><div class="line"><strong>三维定位误差 · 厘米</strong><span id="dataId" class="muted"></span></div>
+<canvas id="chart" width="1116" height="140"></canvas><div id="phase"></div></aside>
+<p>轨迹从融合节点首次更新开始，以仿真秒计时。平面图以沿墙方向 Y 为横轴，楼墙位于上方，蓝灰点为最近归档的雷达回波。白色轨迹仅作评分。深度图与点云每约 1.5 秒保存一次，按时间就近显示。泄漏信号为合成数据。</p></main>
+<script>
+const runs=__FLIGHTS__,get=id=>document.getElementById(id),seek=get('seek'),play=get('play'),sel=get('selectRun');
+let r,tr,t0,active=false,prev=0,endT,old=-1;
+runs.forEach((v,i)=>sel.add(new Option((v.events.some(e=>e[1]=='inserted')?'动态绕柱':'常规巡检')+' · '+(v.summary.sources===3?'六立管 · 三源':v.summary.sources?'三立管 · 双源':'三立管 · 无泄漏')+'  /  '+v.summary.id.slice(-8),i)));
+const fmt=(x,n=1)=>x.toFixed(n), labels={header:'总管',tap_A:'上层支管',valve_A:'阀门 A',valve_B:'阀门 B',valve_C:'阀门 C',valve_D:'阀门 D',valve_E:'阀门 E',valve_F:'阀门 F',review_3:'异常回访 3',review_1:'异常回访 1',review_2:'异常回访 2',return:'返航',home:'起飞点',approach:'降落准备'};
+function reset(){r=runs[sel.value];tr=r.track;t0=tr[0][0];endT=tr.at(-1)[0]-t0;seek.max=endT;seek.value=Math.min(endT*.48,53);play.textContent='播放';active=false;old=-1;
+let a=r.summary;get('stats').innerHTML=[['定位 RMSE',fmt(a.rmse*100,2)+' cm'],['95% 定位误差',fmt(a.p95*100,2)+' cm'],['施工柱净距',a.post_margin==null?'—':fmt(a.post_margin*100,1)+' cm'],['泄漏匹配 / 回访',a.sources?a.tp+' / '+a.sources+'  ·  '+a.reviews+' 次':a.fp+' 误报']].map(([k,v])=>'<div>'+k+'<b>'+v+'</b></div>').join('');
+get('dataId').textContent=a.id+'　·　'+(a.passed?'本次审计通过':'审计未通过');draw()}
+function line(g,points,col,width){g.lineJoin='round';g.lineCap='round';g.beginPath();for(let p of points)g.lineTo(...p);g.strokeStyle=col;g.lineWidth=width;g.stroke()}
+function dot(g,p,rad,col,edge=false){g.beginPath();g.arc(...p,rad,0,7);g.fillStyle=g.strokeStyle=col;g.lineWidth=2;edge?g.stroke():g.fill()}
+function draw(){
+let t=Number(seek.value)+t0,k=Math.max(0,tr.findLastIndex(x=>x[0]<=t+.0001)),v=tr[k],slice=tr.slice(0,k+1);
+let i=r.shots.reduce((j,w,b)=>Math.abs(w[0]-t)<Math.abs(r.shots[j][0]-t)?b:j,0),shot=r.shots[i];
+if(i!==old){old=i;let ctx=get('depth').getContext('2d'),img=ctx.createImageData(160,120),raw=atob(shot[1]);
+for(let j=0;j<raw.length;j++){let n=raw.charCodeAt(j),q=n/255*2,u=Math.min(1,q),h=Math.max(0,q-1);
+img.data.set(n?[255-215*u-7*h,211-21*u-137*h,99+70*u-77*h,255]:[8,15,21,255],j*4)}
+ctx.putImageData(img,0,0);get('frame').textContent='归档 '+fmt(shot[0])+' s'}
+let full=r.summary.tallies.F>0,extent=full?8:-.6,scale=777/(extent+8);
+let g=get('map').getContext('2d'),pt=(x,y)=>[65+scale*(y+8),44-80*x],q=pt;
+g.clearRect(0,0,900,465);g.font='15px Consolas, sans-serif';g.fillStyle='#779ba8';
+for(let j=-8;j<=Math.floor(extent);j+=full?2:1){line(g,[q(0,j),q(-4.95,j)],'#214653',1);g.fillText(j+' m',pt(0,j)[0]-12,461)}
+for(let a=0;a>=-4;a--){line(g,[q(a,-8),q(a,extent)],'#214653',1);g.fillText(a+' m',14,q(a,-8)[1]+5)}
+g.fillStyle='#466473';g.fillRect(65,17,777,27);g.fillStyle='white';g.fillText('APARTMENT 140     /     WEST',78,36);
+for(let [x,y] of shot[2]){g.fillStyle='#80b7c499';g.fillRect(...q(x,y),2,2)}
+line(g,[q(-.63,-7.4),q(-.63,full?7.4:-.6)],'#ffca5f',6)
+;(full?[-6.3,-3.4,-2,2,3.4,6.3]:[-6.3,-3.4,-2]).forEach((y,j)=>{dot(g,q(-.63,y),9,'#ffce67');g.fillStyle='#ffce67';g.fillText('ABCDEF'[j],q(0,y)[0]-5,126)});
+let events=r.events.filter(e=>e[0]<=t),ob=events.find(e=>e[1]=='inserted');
+if(ob){let c=q(ob[2],ob[3]);g.beginPath();g.ellipse(...c,.20*scale,16,0,0,7);g.fillStyle='#ee805d';g.fill();g.fillText('施工柱',c[0]-23,c[1]-26)}
+let est=events.find(e=>e[1]=='estimate');if(est)for(let y of est[2])dot(g,q(-.63,y),17,'#ff785e',true)
+line(g,slice.map(p=>q(p[4],p[5])),'#f7fbfeaa',2.3);line(g,slice.map(p=>q(p[1],p[2])),'#49dfbf',3.5)
+dot(g,q(v[1],v[2]),14,'#63f4c8',true);dot(g,q(v[4],v[5]),5,'white')
+let e=events.at(-1),phase=!e?'初始化与起飞':e[1]=='complete'?'降落与上锁':e[1]=='detection'?'感知到障碍':e[1]=='inserted'?'临时加柱':e[1]=='support'?'管段核验':e[1]=='estimate'?'泄漏判别':(e[1]=='bypass'?'绕行 · ':e[1]=='arrive'?'到达 · ':'前往 · ')+(labels[e[2]]||e[2]);
+get('state').textContent=phase+'　高度 '+fmt(v[3],2)+' m';get('stamp').textContent=fmt(t)+' s';
+get('values').textContent='雷达更新 '+v[8]+' 次　深度更新 '+v[9]+' 次';
+let b=get('chart').getContext('2d'),mx=Math.max(10,Math.ceil(r.summary.max_error*100/5)*5),X=u=>44+(u-t0)/endT*1040,Y=u=>106-u/mx*95;
+b.clearRect(0,0,1116,140);b.font='14px Consolas';b.fillStyle='#4b6878';
+for(let a of [0,mx/2,mx]){line(b,[[44,Y(a)],[1084,Y(a)]],'#c5d9db',1);b.fillText(a,7,Y(a)+5)}
+for(let a=Math.ceil(t0/10)*10;a<=t0+endT;a+=10)b.fillText(a+'s',X(a)-12,130)
+line(b,tr.map(y=>[X(y[0]),Y(y[7]*100)]),'#15897c',1.8);line(b,[[X(t),5],[X(t),110]],'#e96536',2)
+get('phase').textContent='当前误差 '+fmt(v[7]*100,2)+' cm　｜　融合坐标 [ '+v.slice(1,4).map(x=>fmt(x,2)).join(' , ')+' ] m　｜　仿真真值 [ '+v.slice(4,7).map(x=>fmt(x,2)).join(' , ')+' ] m'}
+sel.onchange=reset;seek.oninput=draw;play.onclick=()=>{if(!active&&Number(seek.value)>=endT-.001)seek.value=0;active=!active;play.textContent=active?'暂停':'播放'};
+function loop(t){if(active){seek.value=Number(seek.value)+(t-prev)*parseInt(get('rate').value)/1000;draw();if(Number(seek.value)>=endT-.001){play.textContent='重播';active=false}}prev=t;requestAnimationFrame(loop)}reset();requestAnimationFrame(loop)
+</script></html>
+

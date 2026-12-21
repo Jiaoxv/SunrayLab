@@ -1,0 +1,37 @@
+<launch>
+    <arg name="track_csv" default=""/>
+    <!-- ====================================================================
+         pipe_detection2 启动文件
+
+         常用参数：
+           roslaunch pipe_detection2 pipe_detection2.launch
+           roslaunch pipe_detection2 pipe_detection2.launch start_lidar:=false   # 只跑检测（雷达已在别处启动）
+           roslaunch pipe_detection2 pipe_detection2.launch use_rviz:=false      # 不开 rviz
+
+         回放录好的 bag 时：
+           roslaunch pipe_detection2 pipe_detection2.launch start_lidar:=false
+           rosbag play -r 0.5 ~/livox-notes/pipe_2m.bag
+         注意：XML 注释里不能出现连续两个减号，所以这里不写命令行开关的长选项形式。
+         ==================================================================== -->
+
+    <arg name="start_lidar"   default="true"/>
+    <arg name="use_rviz"      default="true"/>
+
+    <!-- 雷达驱动：livox_ros_driver2 的 ROS1 launch 在 launch_ROS1/ 目录下。
+         如果你的驱动包里 launch 文件在 launch/ 目录，把路径改掉即可。 -->
+    <arg name="driver_launch"
+         default="$(find livox_ros_driver2)/launch_ROS1/msg_MID360.launch"/>
+
+    <group if="$(arg start_lidar)">
+        <include file="$(arg driver_launch)"/>
+    </group>
+
+    <node pkg="pipe_detection2" type="pipe_cylinder_node" name="pipe_cylinder_node"
+          output="screen" respawn="false">
+        <rosparam command="load" file="$(find pipe_detection2)/config/pipe_params.yaml"/>
+        <param name="track_csv" type="str" value="$(arg track_csv)"/>
+    </node>
+
+    <node pkg="rviz" type="rviz" name="rviz" if="$(arg use_rviz)"
+          args="-d $(find pipe_detection2)/rviz/pipe_detection2.rviz"/>
+</launch>

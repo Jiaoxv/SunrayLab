@@ -1,0 +1,19 @@
+<launch>
+  <arg name="track_csv"/>
+  <node pkg="pipe_detection2" type="pipe_cylinder_node" name="lab_detector" output="screen">
+    <rosparam command="load" file="$(find pipe_detection2)/config/pipe_params.yaml"/>
+    <param name="track_csv" type="str" value="$(arg track_csv)"/>
+    <param name="required_frame" type="str" value="map"/>
+    <param name="cloud_topic" type="str" value="/lab/scans"/>
+    <param name="enable_accumulation" value="false"/>
+    <param name="detect_every_n_frames" value="1"/>
+    <param name="remove_planes" value="false"/>
+    <param name="normal_radius" type="double" value="0.023"/>
+    <param name="min_length" type="double" value="0.16"/>
+    <param name="cluster_tolerance" type="double" value="0.026"/>
+    <param name="min_inlier_points" type="int" value="48"/>
+    <param name="radius_min" type="double" value="0.022"/>
+    <param name="radius_max" type="double" value="0.048"/>
+    <param name="refine_tolerance" type="double" value="0.006"/>
+  </node>
+</launch>

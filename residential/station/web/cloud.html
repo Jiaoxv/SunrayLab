@@ -1,0 +1,83 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>低空智联 · 三项验证</title>
+<style>
+*{box-sizing:border-box}body{background:#09121e;color:#e6f0fa;margin:0;font:15px/1.65 "Microsoft YaHei",sans-serif}main{max-width:1160px;margin:auto;padding:28px 3%}
+header,nav,.head{display:flex;align-items:center;justify-content:space-between;gap:15px;flex-wrap:wrap}header{padding-bottom:16px;border-bottom:1px solid #25405a}a,b,.a{color:#42dfc6;text-decoration:none}.b{color:#ffb967}small,p{color:#a4bbd1}h1{font-size:29px;margin:24px 0 0}h2{font-size:20px;margin:0}p{margin:6px 0 16px}.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(205px,1fr))}
+section,article{background:#111f30;border:1px solid #273d52;border-radius:12px;padding:18px}section{margin:18px 0;overflow:auto}article strong{display:block;color:#4ce4cd;font:600 29px/1.6 Consolas}svg{width:100%;background:#0a1827;border-radius:8px}svg text{font:14px Consolas;fill:#a0bdd6}select{background:#11293c;padding:7px 12px;border:1px solid #325573;border-radius:6px;color:#def5fa}table{border-collapse:collapse;width:100%;min-width:550px;font-variant-numeric:tabular-nums}td,th{text-align:right;padding:8px;border-bottom:1px solid #273e53}th{color:#97b3cd;font-weight:400}td:first-child,th:first-child{text-align:left}.cols{display:grid;grid-template-columns:1.7fr 1fr;gap:18px;margin-top:14px}.box{padding:8px 0;color:#acc1d6}code{color:#add0ef}#navInfo{font-size:16px}#navInfo div{padding:7px 0;border-bottom:1px solid #263c50}#navInfo b{float:right}footer{color:#93aec7} @media(max-width:780px){.cols{display:block}main{padding:16px}section{padding:12px}}
+</style>
+<main><header><b>低空智联　/　SUNRAY-150</b><nav><a href="Station.html">三维回放 ↗</a><a href="Report.html">航迹核验 ↗</a><a href="Coverage.html">管网覆盖 ↗</a></nav></header>
+<h1>点云规划与定位验证</h1><p id="sub"></p>
+<div class="grid" id="summary"></div>
+<section><div class="head"><h2>01　局部点云规划</h2><select id="leg"></select></div>
+<div class="cols"><svg viewBox="0 0 620 276" id="nav"></svg><div id="navInfo"></div></div>
+<div class="box">青线为在线轨迹，橙点表示选用了侧向候选，虚线连接起点和目标。坐标为起飞局部系，单位米。每次比较 11 条局部路径，净距仅反映采样点与观测障碍的水平距离，未扣除机体尺寸。</div>
+<small id="cases"></small></section>
+<section><div class="head"><h2>附加试验　录制点云中的虚拟障碍</h2>
+<nav><select id="scene"></select><select id="scenario"></select></nav></div>
+<svg style="margin-top:16px" id="local" viewBox="0 0 990 340"></svg>
+<div id="detour" class="box"></div>
+<small>灰点为本段完整点云的水平切片，橙色为额外插入的虚拟障碍。轨迹由局部规划器和简化运动模型生成，未发送给飞控。回放可以使用整段已录点云，不能复现飞行时的遮挡变化和动力学。</small></section>
+<section><div class="head"><h2>02　SLAM 轨迹优化</h2><select id="flight"></select></div>
+<p><span class="b">━　实时融合</span>　　 <span class="a">━　飞后图优化</span>　　 三维定位误差，厘米　/　仿真时间，秒</p>
+<svg id="curve" viewBox="0 0 1000 228"></svg>
+<table><thead><tr><th>独立飞行记录</th><th>实时 RMSE</th><th>飞后 RMSE</th><th>实时峰值</th><th>飞后峰值</th></tr></thead><tbody id="scores"></tbody></table>
+<div class="box">误差相对仿真参考位姿计算，仅平移对齐起点。曲线每五条记录绘制一个点，表格采用所有有效时间戳。飞后结果未回写实时飞控。<a href="graph/Survey.glb">下载优化后模型 ↗</a></div></section>
+<section><div class="head"><h2>03　变风与传感器延迟</h2><select id="sources"><option value="-1">全部试验</option><option value="0">无泄漏</option><option value="1">单源</option><option value="2">双源</option><option value="3">三源</option></select></div>
+<p id="description"></p><table><thead><tr><th>处理方法</th><th>命中</th><th>误报</th><th>漏检</th><th>召回率</th><th>匹配平均偏差</th></tr></thead><tbody id="gas"></tbody></table>
+<div class="box" id="miss"></div><small>同一轨迹、相同模拟浓度和风速。按沿管距离 25 厘米以内一对一匹配。气体模型采用时变稳态烟羽叠加，未包含建筑绕流 CFD 或真实气体仪标定。</small></section>
+<footer>飞控限定在隔离的 PX4 SITL。起点、立面方向、可用转向和巡检边界仍有限制。测试结果仅适用于此仿真。</footer></main>
+<script>
+const D=__DATA__,$=id=>document.getElementById(id),f=D.flight,c=D.cloud,fmt=x=>x.toFixed(2),cm=x=>fmt(x*100)+' cm';
+const keys=Object.keys(c.legs),sum=k=>keys.reduce((s,n)=>s+c.legs[n][k],0);
+$('sub').textContent=c.run+'　·　PX4 SITL　·　'+fmt(f.actual_path_m)+' 米　·　'+fmt(f.duration_s)+' 秒';
+$('summary').innerHTML=[['局部规划次数',sum('samples')],['侧向调整次数',sum('changes')],['实时定位 RMSE',cm(f.rmse_m)],['模拟源回访达标',f.source_pass_count+' / 9']].map(x=>'<article>'+x[0]+'<strong>'+x[1]+'</strong></article>').join('');
+const names={nw_search:'西北角复测',nw:'西北角转场',north_entry:'进入北侧',ne:'东北角转场',east_entry:'进入东侧',ne_back:'返航至东北角',north_back:'北侧返航',west_back:'转回西侧',home:'返回起点'};
+keys.forEach(k=>$('leg').add(new Option(names[k]||k,k)));
+$('leg').value=keys.reduce((a,b)=>c.legs[a].changes>=c.legs[b].changes?a:b);
+function line(points,color,dash=''){return '<polyline fill="none" stroke="'+color+'" stroke-width="2.2" stroke-dasharray="'+dash+'" points="'+points.map(p=>p.join(',')).join(' ')+'"/>'}
+function text(x,y,v){return '<text x="'+x+'" y="'+y+'">'+v+'</text>'}
+function nav(){
+ let key=$('leg').value,rows=D.paths[key],m=c.legs[key],a=rows[0],b=a.slice(3,5),all=rows.map(r=>r.slice(1,3)).concat([b]);
+ const extent=i=>[Math.min(...all.map(r=>r[i])),Math.max(...all.map(r=>r[i]))];
+ let [l,r]=extent(0),[d,u]=extent(1),k=Math.min(515/Math.max(.1,r-l),185/Math.max(.1,u-d));
+ const xy=([x,y])=>[310+k*(x-(l+r)/2),137-k*(y-(d+u)/2)];
+ let points=all.map(xy),s=points[0],t=points.at(-1);
+ $('nav').innerHTML=line([s,t],'#638ca8','5 6')+line(points.slice(0,-1),'#4ce1c9')+rows.map((r,i)=>r[5]?'<circle cx="'+points[i][0]+'" cy="'+points[i][1]+'" r="3" fill="#ffb967"/>':'').join('')+text(14,23,'A  ('+fmt(a[1])+', '+fmt(a[2])+')')+text(380,263,'B  ('+b.map(fmt).join(', ')+')')+text(s[0]-6,s[1]-10,'A')+text(t[0]-6,t[1]-10,'B');
+ $('navInfo').innerHTML=[['规划次数',m.samples],['侧向调整',m.changes],['最小采样净距',fmt(m.min_clearance)+' m'],['最大点云帧龄',Math.round(m.max_age*1000)+' ms'],['最大指令步长',fmt(m.max_step)+' m']].map(a=>'<div>'+a[0]+'<b>'+a[1]+'</b></div>').join('');
+}
+$('leg').onchange=nav;nav();
+$('cases').textContent='简化二维运动测试通过 '+D.tests.join(' / ')+' 组，覆盖点状立柱、封闭墙面和空旷路线。与本次整机飞行分开计数。';
+const scenes=D.detours;
+scenes.forEach((g,i)=>$('scene').add(new Option(names[g.label],i)));
+['原始点云','中间立柱','右移立柱','左移立柱','连续墙面'].forEach((v,i)=>$('scenario').add(new Option(v,i)));
+$('scenario').value=1;
+function local(){
+ const g=scenes[+$('scene').value],c=g.cases[+$('scenario').value],p=c.trace[0],b=g.goal;
+ const L=Math.hypot(b[0]-p[0],b[1]-p[1]),u=(b[0]-p[0])/L,v=(b[1]-p[1])/L,k=720/L;
+ function xy(a){let x=a[0]-p[0],y=a[1]-p[1];return [135+k*(x*u+y*v),170+k*(x*v-y*u)]}
+ const dots=(pts,r,color)=>pts.map(xy).filter(([x,y])=>x>0&&x<990&&y>0&&y<340).map(([x,y])=>'<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="'+color+'"/>').join('');
+ $('local').innerHTML=dots(g.points,2,'#728ba1')+line([xy(p),xy(b)],'#889caf','5 5')+dots(c.obstacle,4,'#ffb359')+line(c.trace.map(xy),'#49f3d0')+dots([p,b],5,'#fafafa')+text(106,149,'A')+text(865,149,'B');
+ let all=scenes.flatMap(x=>x.cases);
+ $('detour').textContent='共通过 '+all.filter(t=>t.passed).length+' / '+all.length+' 组　·　所选情形 '+(c.reached?'抵达目标':c.blocked?'停在障碍前':'未完成')+'　·　最小采样距离 '+fmt(c.closest_m)+' m　·　侧向调整 '+c.turns+' 次';
+}
+$('scene').onchange=local;$('scenario').onchange=local;local();
+function table(rows){return rows.map(row=>'<tr>'+row.map(v=>'<td>'+v+'</td>').join('')+'</tr>').join('')}
+$('scores').innerHTML=table(D.slam.map((s,i)=>[(i?'':'本轮 · ')+s.run,cm(s.online.rmse),cm(s.graph.rmse),cm(s.online.peak),cm(s.graph.peak)]));
+D.slam.forEach((s,i)=>$('flight').add(new Option(s.run,i)));
+function curve(){
+ let run=D.slam[+$('flight').value],v=run.curve,top=Math.ceil(20*Math.max(run.online.peak,run.graph.peak))*5;
+ let html='';
+ for(let i=0;i<=4;i++){let y=195-i*43;html+=line([[55,y],[970,y]],'#22374b')+text(9,y+5,(top*i/4).toFixed(1))+text(52+i*224,218,Math.round(v.at(-1)[0]*i/4))}
+ for(let i of [1,2])html+=line(v.map(a=>[55+915*a[0]/v.at(-1)[0],195-172*a[i]*100/top]),i===1?'#ffb967':'#42dfc6');
+ $('curve').innerHTML=html;
+}
+$('flight').onchange=curve;curve();
+function gas(){
+ let rows=D.gas.rows.filter(r=>$('sources').value<0||r.truth.length===+$('sources').value);
+ $('description').textContent=D.gas.run+'　·　'+rows.length+' 组随机试验，包含传输延迟、传感器响应、风速噪声和脉冲干扰';
+ $('gas').innerHTML=table(['raw','corrected'].map(k=>{let n=x=>rows.reduce((s,r)=>s+r[k][x],0),a=n('tp'),e=rows.flatMap(r=>r[k].errors_m);return [k==='raw'?'按接收时刻':'采样时间校正与滤波',a,n('fp'),n('fn'),n('truth')?fmt(100*a/n('truth'))+'%':'—',a?cm(e.reduce((s,x)=>s+x,0)/a):'—']}));
+ let bad=rows.filter(r=>r.corrected.fn||r.corrected.fp);
+ $('miss').textContent=bad.length?'校正后仍有误报或漏检的试验种子　'+bad.map(r=>r.seed).join('，'):'所选试验校正后无漏检和误报。'
+}
+$('sources').onchange=gas;gas();
+</script></html>

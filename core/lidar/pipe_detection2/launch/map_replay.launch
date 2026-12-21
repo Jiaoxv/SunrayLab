@@ -1,0 +1,16 @@
+<launch>
+  <!-- Replay only, in a separate ROS master. Supply registered PointCloud2 in map. -->
+  <arg name="cloud" default="/uav1/global_points"/>
+  <arg name="frame" default="map"/>
+  <arg name="track_csv"/>
+  <node pkg="pipe_detection2" type="pipe_cylinder_node" name="pipe_replay" output="screen">
+    <rosparam command="load" file="$(find pipe_detection2)/config/pipe_params.yaml"/>
+    <param name="cloud_topic" value="$(arg cloud)" type="str"/>
+    <param name="track_csv" value="$(arg track_csv)" type="str"/>
+    <param name="required_frame" type="str" value="$(arg frame)"/>
+    <param name="enable_accumulation" value="false"/>
+    <param name="detect_every_n_frames" value="1"/>
+    <param name="plane_distance_threshold" value="0.009" type="double"/>
+    <param name="max_planes" value="1"/>
+  </node>
+</launch>

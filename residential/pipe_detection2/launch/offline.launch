@@ -1,0 +1,12 @@
+<launch>
+  <arg name="track_csv" default=""/>
+  <node pkg="pipe_detection2" type="pipe_cylinder_node" name="fixture_detector" output="screen">
+    <rosparam command="load" file="$(find pipe_detection2)/config/pipe_params.yaml"/>
+    <param name="cloud_topic" value="/patrol_test/fixture"/>
+    <param name="max_planes" type="int" value="1"/>
+    <param name="enable_accumulation" value="false"/>
+    <param name="detect_every_n_frames" value="1"/>
+    <param name="track_csv" type="str" value="$(arg track_csv)"/>
+    <remap from="/pipe_detector2/count" to="/patrol_test/count"/>
+  </node>
+</launch>

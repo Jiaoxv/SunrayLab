@@ -1,0 +1,50 @@
+{
+  "vehicle": "sunray150_with_mid360",
+  "laser_plugin": "liblivox_laser_simulation.so",
+  "scan_pattern": "mid360-real-centr.csv",
+  "lidar_topic": "livox/lidar",
+  "spawn_xy": [
+    "2.0",
+    "2.0"
+  ],
+  "ego_odom": "/sunray/odometry",
+  "ego_cloud": "/sunray/pointCloud",
+  "configuration_files": [
+    {
+      "path": "Simulation/sunray_simulator/launch_uav_demo/sunray_sim_with_3dlidar.launch",
+      "sha256": "ef9fe481fa673fc7ca9921e2fcc8224a6977c4b0bd077b2c84428606e4cbe7d1"
+    },
+    {
+      "path": "Simulation/sunray_simulator/launch_basic/sunray_px4_basic.launch",
+      "sha256": "f1dea8ea5fff89e49f8311d380d21fe865feeabe805df781e5a418978ff0d8db"
+    },
+    {
+      "path": "Simulation/sunray_simulator/launch_basic/sunray_mavros_sim.launch",
+      "sha256": "b5e41e8d00398b088f8b9af05dae1d148051df2ce2adde2a7d5b493470c51774"
+    },
+    {
+      "path": "Simulation/sunray_simulator/models/drone_models/sunray150_with_mid360/sunray150_with_mid360.sdf.jinja",
+      "sha256": "a2df99f1e637e484aeb212f4093d9fae50e960ead450c8e56a5befb4fc4dc4e9"
+    },
+    {
+      "path": "Simulation/sunray_simulator/models/drone_models/sunray150_with_mid360/sunray150_with_mid360.sdf",
+      "sha256": "9532ff780aa31e9b3c6c6f9163ec44f80a536b7bfc8ae55481f7a5315f85a095"
+    },
+    {
+      "path": "Simulation/sunray_simulator/models/sensor_models/livox_mid360/livox_mid360.sdf",
+      "sha256": "9b945e2d30512568d46ed4fc0aba335cd246cca43dbbc59864296c707284a63a"
+    },
+    {
+      "path": "General_Module/sunray_planner_utils/launch/sunray_ego_single_mid360.launch",
+      "sha256": "717ec5ace198e11b1ee910ae46464ffedf8577ab7bc9c52825b4df89078d76bd"
+    },
+    {
+      "path": "General_Module/sunray_planner_utils/launch/point_cloud_transform.launch",
+      "sha256": "c190988e1de49cda37c42cd70c32130598438b6cd58af7525908c9dbf231dbbc"
+    },
+    {
+      "path": "Simulation/gazebo_plugin/livox_laser_simulation/CMakeLists.txt",
+      "sha256": "9f7dc57407cfec4a2766cec96ba11bddacd1db4b95ad35dc1e03f184e24a5ad1"
+    }
+  ]
+}

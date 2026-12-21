@@ -1,0 +1,34 @@
+<!doctype html><html lang=zh><meta charset=utf-8><title>Sunray-150 · 巡检记录</title>
+<style>
+*{box-sizing:border-box}body{background:#edf1f1;color:#163844;font:15px "Microsoft Yahei",sans-serif;margin:0}main{max-width:1130px;margin:32px auto;padding:0 14px}header,.row,.bar{display:flex;align-items:center;justify-content:space-between;gap:18px}small{font:bold 12px Consolas;color:#46777b;letter-spacing:2px}h1{font-size:30px;margin:7px 0 18px}select,button{border:1px solid #c5d4d6;border-radius:8px;background:white;padding:10px 20px;font:inherit;color:#16434d;cursor:pointer}.map{background:#0e2d3b;border-radius:16px;padding:18px 26px;color:#cce1e6}.bar{font:15px Consolas,sans-serif}canvas{width:100%;display:block}input{flex:1;accent-color:#24b69c;min-width:50px}button{background:#5ce2bf;border:0;font-weight:bold}.row{margin-top:16px;flex-wrap:wrap}.row div{background:white;flex:1;padding:17px 22px;border-radius:12px;min-width:150px;color:#41656c}.row b{display:block;font: bold 25px Consolas;color:#123443;margin-top:6px}p{font-size:14px;color:#537075;line-height:1.7}#info{color:#76e5c5}#clock{min-width:110px}#line{background:white;border-radius:12px}h3{margin:20px 0 10px;font-size:15px}
+</style><main><header><div><small>SUNRAY 150　 /　 PX4 SITL　 +　 MID-360</small><h1>燃气管网巡检 · 整机航迹回放</h1></div><select id="pick"></select></header>
+<section class=map><div class=bar><span id=info></span><span>灰色 管线　 <span style="color:#4fe4c1">初巡</span>　<span style="color:#ffd16f">回访</span>　<span style="color:#93baff">返航</span>　红色 障碍柱</span></div><canvas width=1080 height=404 id=plot></canvas>
+<div class=bar><button id=play>播放</button><input id=seek type=range min=0 step=any><span id=clock></span><select id=speed><option>1×</option><option selected>3×</option><option>6×</option></select></div></section>
+<section class=row id=stats></section><h3>初巡合成气体读数　/　无量纲</h3><canvas width=1100 height=116 id=line></canvas>
+<p id=note></p></main>
+<script>
+const cases=DATA_HERE, colors=['#4fe4c1','#ffd16f','#93baff'];
+let c,a,t,run=false,last=0;
+cases.forEach((v,i)=>pick.add(new Option(v.report.dynamic?'动态 · 途中加柱':v.path.length>6?'分叉 · 无泄漏':'静态 · 三柱',i)));
+function load(){c=cases[pick.value];a=c.a;t=a[0][0];seek.max=(a.at(-1)[0]-t).toFixed(3);seek.value=seek.max;run=false;play.textContent='播放';let r=c.report,j=c.audit;
+stats.innerHTML=[['管段观测',r.segments.length+' / 5'],['弧长匹配',r.score.truth?r.score.tp+' / 2':r.score.fp+' FP'],['巡检至返航',j.route_s.toFixed(1)+' s'],['最小水平净距',(r.margin*100).toFixed(2)+' cm'],['曲线参与控制',r.used+' / '+a.length]].map(([l,v])=>'<div>'+l+'<b>'+v+'</b></div>').join('');
+note.textContent=c.name+'　·　使用 Gazebo 位姿模拟外部视觉定位。地图展示悬停后至返航点的平面轨迹，黄圈为估计后的回访目标。净距按机体半径 15 cm 计算。曲线参与次数按航迹采样行统计。';draw()}
+function draw(){let k=a.findLastIndex(r=>r[0]<=t+Number(seek.value)+.0001),v=a[k],g=plot.getContext('2d'),X=x=>80+(c.path.length>6?155:172)*x,Y=y=>c.path.length>6?248-155*y:345-172*y;
+function path(pts,col,w){g.beginPath();for(let p of pts)g.lineTo(X(p[0]),Y(p[1]));g.strokeStyle=col;g.lineWidth=w;g.stroke()}
+function dot(p,r,col,outline=false){g.beginPath();g.arc(X(p[0]),Y(p[1]),r,0,7);g.fillStyle=g.strokeStyle=col;g.lineWidth=2;outline?g.stroke():g.fill()}
+g.clearRect(0,0,1080,404);g.font='14px Consolas';g.fillStyle='#83a6ae';
+for(let i=0;i<6;i+=.5){path([[i,-.2],[i,1.98]],'#1d404f',1);if(i%1===0)g.fillText(i+' m',X(i)-10,400)}
+for(let i=0;i<2.1;i+=.5)path([[0,i],[5.5,i]],'#1d404f',1);
+path(c.path,'#71909c',10);c.path.forEach(p=>dot(p,7,'#b5c6cb'));
+c.posts.concat(v[0]>=c.spawn?[[3.3,1.5]]:[]).forEach(p=>{dot(p,c.path.length>6?46.5:51.6,'#f0787022');dot(p,c.path.length>6?23.25:25.8,'#de7369')});
+for(let i=1;i<=k;i++)path([a[i-1].slice(1),a[i].slice(1)],colors[a[i][7]],3.5);
+if(v[7])c.visits.forEach(p=>dot(p,13,colors[1],true));
+dot(v.slice(1),14,'white',true);dot(v.slice(1),7,colors[v[7]]);
+info.textContent=['初巡','异常回访','返航'][v[7]]+'　高度 '+v[3].toFixed(2)+' m　已识别柱体 '+v[8];
+clock.textContent=(v[0]-t).toFixed(1)+' / '+Number(seek.max).toFixed(1)+' s';
+let h=line.getContext('2d'),mx=Math.max(...c.gas),xx=i=>60+1010*i/(c.gas.length-1);
+h.clearRect(0,0,1100,116);h.strokeStyle='#169183';h.lineWidth=2;h.beginPath();c.gas.forEach((z,i)=>h.lineTo(xx(i),93-78*z/mx));h.stroke();h.fillStyle='#527780';h.font='14px Consolas';h.fillText(mx.toFixed(2),12,20);h.fillText('0',31,96);h.fillText('0 s',60,110);h.fillText(c.audit.patrol_s.toFixed(1)+' s',1020,110);h.fillStyle='#df7256';h.fillRect(xx(Math.min(k,c.gas.length-1)),7,2,90)}
+function frame(ms){if(run){seek.value=Number(seek.value)+(ms-last)/1000*parseInt(speed.value);draw();if(Number(seek.value)>=Number(seek.max)){run=false;play.textContent='重播'}}last=ms;requestAnimationFrame(frame)}
+play.onclick=()=>{if(Number(seek.value)>=Number(seek.max))seek.value=0;run=!run;play.textContent=run?'暂停':'播放'};seek.oninput=draw;pick.onchange=load;load();requestAnimationFrame(frame)
+</script></html>
+
