@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<package format="2">
+  <name>pipe_detection2</name>
+  <version>1.0.0</version>
+  <description>
+    圆柱（管道）检测与多目标跟踪节点。
+    相比第一版：真正的圆柱拟合 + 多帧累积 + 几何一致性校验（弧长覆盖率/残差/半径一致性）。
+  </description>
+
+  <maintainer email="todo@todo.todo">user</maintainer>
+  <license>BSD</license>
+
+  <buildtool_depend>catkin</buildtool_depend>
+
+  <depend>roscpp</depend>
+  <depend>sensor_msgs</depend>
+  <depend>geometry_msgs</depend>
+  <depend>std_msgs</depend>
+  <depend>visualization_msgs</depend>
+  <depend>pcl_ros</depend>
+  <depend>pcl_conversions</depend>
+
+  <export/>
+</package>

@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>低空智联 · 里昂 Vaise 城市数字孪生地面站</title>
+<link rel="stylesheet" href="/static/css/style.css">
+<script type="importmap">
+{ "imports": { "three": "/static/vendor/three.module.js" } }
+</script>
+</head>
+<body>
+<header id="topbar">
+  <div class="brand">
+    <svg viewBox="0 0 48 48" width="34" height="34" fill="none" stroke="#5de7d3" stroke-width="2.4">
+      <path d="M5 16 24 5l19 11-19 11zM5 24l19 11 19-11M5 32l19 11 19-11"/>
+      <circle cx="24" cy="16" r="3.2" fill="#ffcf5c" stroke="none"/>
+    </svg>
+    <div>
+      <h1>低空智联 · 里昂 Vaise 数字孪生地面站 <small>LYON 9e · 300 m 街区 · 本地仿真</small></h1>
+      <div class="sub">IGN BD TOPO V3 / RGE ALTI / GRDF 公开参考管网 · 合成燃气支管 · 固定种子模拟巡检</div>
+    </div>
+  </div>
+  <div class="chips">
+    <span class="chip sim">SIMULATED · 非实飞</span>
+    <span class="chip">EPSG:2154 → 本地 ENU</span>
+    <span class="chip">原点 E 840710 / N 6521090 / alt 170.34 m NGF</span>
+    <span class="chip" id="wsChip">本地回放</span>
+  </div>
+  <div class="clock"><span id="clockT">--:--:--</span><br><b id="frameChip">FRAME 0 / 0</b></div>
+</header>
+
+<div id="layout">
+  <!-- ================= LEFT SIDEBAR ================= -->
+  <aside id="left">
+    <section class="card">
+      <h2>图层 <small>LAYERS</small></h2>
+      <div id="layers" class="layers"></div>
+    </section>
+    <section class="card">
+      <h2>楼栋筛选 <small>BUILDINGS</small></h2>
+      <div id="usageFilter" class="seg"></div>
+      <input id="searchInput" type="search" placeholder="搜索楼栋 ID（如 B03）" autocomplete="off">
+      <div id="buildingList" class="bld-list"></div>
+    </section>
+    <section class="card legend">
+      <h2>图例 <small>LEGEND</small></h2>
+      <div class="lg"><i style="background:#d6455d"></i>住宅（BD TOPO Résidentiel）</div>
+      <div class="lg"><i style="background:#5b8def"></i>商业/服务</div>
+      <div class="lg"><i style="background:#b8bcc2"></i>其他/附属/未分类</div>
+      <div class="lg"><i style="background:#ffb300"></i>合成燃气支管·立管·表箱（模拟）</div>
+      <div class="lg"><i style="background:#f26b05"></i>GRDF 公开参考管网（仅参考，无埋深/管径）</div>
+      <div class="lg"><i style="background:#5de7d3"></i>实测点云 / 重建表面</div>
+      <div class="lg"><i style="background:#ff8a3d"></i>示踪浓度（无量纲模拟）</div>
+      <div class="lg"><i style="background:#ff4d4f"></i>仿真真值（默认关闭）</div>
+    </section>
+  </aside>
+
+  <!-- ================= VIEWPORT ================= -->
+  <main id="stage">
+    <canvas id="gl"></canvas>
+    <div id="viewBtns" class="viewbtns"></div>
+    <div id="modeTag" class="modetag">本地回放 · 数据来自 /api/mission</div>
+    <div id="compass" class="compass" title="指北针：局部 +Y 为 Lambert-93 网格北；真北偏西 1.314°">
+      <svg viewBox="0 0 64 64" width="62" height="62"><circle cx="32" cy="32" r="29" fill="rgba(8,15,28,.72)" stroke="#31496b"/>
+        <g id="compassNeedle"><path d="M32 8 L38 34 L32 29 L26 34 Z" fill="#ff6b6b"/><path d="M32 56 L38 34 L32 39 L26 34 Z" fill="#9fb3cc"/><text x="32" y="16" text-anchor="middle" font-size="9" fill="#fff">N</text></g>
+      </svg>
+    </div>
+    <div id="scalebar"><span id="scaleTxt">50 m</span><i></i></div>
+    <div id="pickInfo" class="pickinfo hidden"></div>
+    <div id="buildingCard" class="bcard hidden"></div>
+    <div id="loading"><div class="spinner"></div><span id="loadingTxt">正在加载城市模型 City.glb …</span></div>
+
+    <div id="timeline">
+      <div class="tl-row">
+        <button id="playBtn" title="播放/暂停">▶</button>
+        <button id="prevEvt" title="上一事件">⏮</button>
+        <button id="nextEvt" title="下一事件">⏭</button>
+        <div class="slider-wrap">
+          <div id="eventStrip"></div>
+          <input id="slider" type="range" min="0" max="0" value="0" step="1">
+        </div>
+        <span id="timeLabel" class="mono">t = 0.0 s</span>
+        <select id="speedSel" title="回放速度">
+          <option value="1">1×</option><option value="4">4×</option><option value="12" selected>12×</option><option value="24">24×</option><option value="48">48×</option>
+        </select>
+      </div>
+      <div id="eventStripLabels" class="evt-labels"></div>
+    </div>
+  </main>
+
+  <!-- ================= RIGHT SIDEBAR ================= -->
+  <aside id="right">
+    <section class="card">
+      <h2>飞行遥测 <small>TELEMETRY · 模拟</small></h2>
+      <div class="grid4">
+        <div><small>X 东 (m)</small><b id="tX" class="mono">—</b></div>
+        <div><small>Y 北 (m)</small><b id="tY" class="mono">—</b></div>
+        <div><small>Z 高 (m)</small><b id="tZ" class="mono">—</b></div>
+        <div><small>离地 AGL</small><b id="tAgl" class="mono">—</b></div>
+      </div>
+      <div class="grid4">
+        <div><small>航向</small><b id="tYaw" class="mono">—</b></div>
+        <div><small>地速 m/s</small><b id="tVel" class="mono">—</b></div>
+        <div><small>本帧新增点</small><b id="tHits" class="mono">—</b></div>
+        <div><small>累计点云</small><b id="tPts" class="mono">—</b></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>示踪读数 <small>TRACER · 无量纲模拟</small></h2>
+      <div class="tracer-top">
+        <strong id="tracerVal">0.000</strong>
+        <div class="tracer-meta"><span>阈值 0.085</span><span id="tracerState" class="ok">待测</span></div>
+      </div>
+      <svg id="spark" viewBox="0 0 300 64" preserveAspectRatio="none">
+        <line x1="0" x2="300" y1="55.4" y2="55.4" stroke="#6b4a1f" stroke-width="1" stroke-dasharray="4 3"/>
+        <polyline id="sparkLine" points="" fill="none" stroke="#ffb347" stroke-width="1.6"/>
+        <circle id="sparkDot" r="2.6" cx="0" cy="0" fill="#fff"/>
+      </svg>
+      <div class="caption">横轴：最近 300 s 采样；虚线：演示阈值 0.085。风向 (0.90, −0.35) m/s。</div>
+      <div id="candList" class="cands"></div>
+    </section>
+
+    <section class="card">
+      <h2>巡检覆盖 · 重建 <small>SURVEY</small></h2>
+      <div class="cov-row"><span>立面栅格覆盖</span><b id="covVal" class="mono">0.0%</b></div>
+      <div class="bar"><i id="covBar"></i></div>
+      <div class="grid3">
+        <div><small>已观测栅格</small><b id="covObs" class="mono">0</b></div>
+        <div><small>总栅格</small><b id="covTot" class="mono">0</b></div>
+        <div><small>重建面片</small><b id="quadCnt" class="mono">0</b></div>
+      </div>
+      <div id="covBars" class="covbars"></div>
+      <div class="caption">立面按 1.0 m × 1.5 m 栅格统计；重建表面为观测面片增量三角化示意，非实飞精度。</div>
+    </section>
+
+    <section class="card">
+      <h2>数据流 <small>STREAM · WS</small></h2>
+      <div class="stream-btns">
+        <button id="mLocal" class="on">本地回放</button>
+        <button id="mLive">模拟实时流</button>
+        <button id="mReplay">回放流</button>
+      </div>
+      <div class="kv"><span>连接状态</span><b id="wsStatus">未连接（本地回放）</b></div>
+      <div class="kv"><span>流帧计数</span><b id="wsFrames" class="mono">0</b></div>
+      <div class="kv"><span>断线重连</span><b id="wsRetry" class="mono">0</b></div>
+      <div class="kv"><span>续传 after</span><b id="wsAfter" class="mono">0</b></div>
+      <div class="caption">WebSocket `/ws/stream?mode=live|replay&mission=…&after=N&speed=…`；断开后 1.2 s 自动以 after=最后帧+1 续传；服务端不向流下发真值。</div>
+    </section>
+
+    <section class="card">
+      <h2>导出 <small>EXPORTS</small></h2>
+      <div class="exports">
+        <a id="exPly" href="/api/export/ply" target="_blank">PLY 点云 + 轨迹（当前帧）</a>
+        <a id="exGeo" href="/api/export/geojson" target="_blank">GeoJSON 管网/建筑/重建面片</a>
+        <a id="exCsv" href="/api/export/csv" target="_blank">CSV 遥测（当前帧）</a>
+        <a id="exNav" href="/api/export/nav" target="_blank">WGS84 航迹 CSV（Nav）</a>
+        <a id="exMis" href="/api/mission/city_patrol_demo" target="_blank">任务 JSON（全帧）</a>
+      </div>
+      <div class="caption">导出均为本地仿真数据；GRDF 与合成管网坐标系为局部 ENU（元数据注明原点）。</div>
+    </section>
+  </aside>
+</div>
+<script type="module" src="/static/js/app.js"></script>
+</body>
+</html>

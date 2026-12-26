@@ -16,7 +16,7 @@ case "$1" in
  export) exec "$py" server.py --run "$2" --export "$3" ;;
  score) shift; exec "$py" score.py "$@" ;;
  combine) shift; exec "$py" combine.py "$@" ;;
- test) exec "$py" -m unittest -v test_station.py test_phase2.py test_loop.py test_route.py test_patrol.py test_discovery.py test_vertical.py test_chain.py test_cloud.py ;;
+ test) exec "$py" -m unittest -v test_station.py test_phase2.py test_loop.py test_route.py test_patrol.py test_discovery.py test_vertical.py test_chain.py test_cloud.py test_blind.py test_volume.py test_multi.py ;;
  west|east|north) sides=("$1") ;;
  all) sides=(west north east) ;;
  *) echo 'Usage: bash station.sh west|east|north|all|replay DIR|score DIR|export DIR OUT|combine OUT DIR...|test';exit 2 ;;

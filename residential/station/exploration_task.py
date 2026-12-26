@@ -108,7 +108,7 @@ def go(label,x,y,z,speed=.81,observe=None):
     along=0 if 'north' in label else 1
     hold=None;clear_since=None;stable=None
     next_poll=t
-    navigating=cloud_mode and label in ('nw_search','nw','north_entry','ne','east_entry',
+    navigating=label.startswith("free_") or cloud_mode and label in ('nw_search','nw','north_entry','ne','east_entry',
         'ne_back','north_back','west_back','north_retrace','home')
     blocked=None
     while now()-t<95:
@@ -421,7 +421,13 @@ def run_chain():
     rospy.sleep(1)
     event('complete' if outcome=='return' else 'incomplete','chain')
 
-try:run_chain() if dynamic else run()
+try:
+    if 'blind' in sys.argv:
+        from blind_mission import run as explore_facades
+        launch()
+        explore_facades(folder,pos,now,go,rotate,event,rospy.sleep,check)
+    elif dynamic:run_chain()
+    else:run()
 finally:
     try:
         if 'state' in data and state().armed:land()

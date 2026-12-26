@@ -1,0 +1,44 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>低空智联 · 一秒位移对比</title>
+<style>
+*{box-sizing:border-box}body{background:#edf2f3;color:#183344;margin:0;font:15px/1.65 "Microsoft YaHei",sans-serif}main{width:min(1120px,94%);margin:30px auto}header,nav,.line{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header{padding:16px 4%;color:white;background:#102f43;letter-spacing:1px}header span{font-size:13px;color:#acd6df}h1{font-size:clamp(23px,3vw,32px);margin:0 0 6px}h2{font-size:19px;margin:0 0 8px}p{margin:6px 0 16px;color:#4a6372}button,select{border:1px solid #c8d7dc;border-radius:8px;background:white;padding:8px 14px;color:inherit;font:inherit;cursor:pointer}button.active,#play{background:#103e52;color:white;border-color:#103e52}button:hover{border-color:#027d77}nav{justify-content:start;gap:6px;margin:18px 0}article,section{background:white;border-radius:14px;padding:20px 24px;border:1px solid #d9e4e6}section{margin-top:16px}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.stats b{display:block;font:600 34px/1.4 Consolas,monospace}small{font-size:13px;color:#57717c}.new{color:#007c73}.old{color:#ac5426}.bar{height:9px;border-radius:3px;background:#13877e;margin:4px 0}.bar.o{background:#d98751}.bars{flex:1;min-width:70px}.record{display:grid;grid-template-columns:115px 1fr 70px 70px 70px;gap:10px;align-items:center;border-top:1px solid #edf1f3;padding:9px 0;font-variant-numeric:tabular-nums}.record span{text-align:right}.record small{display:block}.record:first-child{font-size:13px;color:#486271;background:#f7fafa;padding:8px 0}.media{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:12px 0}img{width:100%;border-radius:8px;display:block}.media figure{margin:0;position:relative}figcaption{position:absolute;bottom:10px;left:10px;background:#102f43de;color:#fff;border-radius:4px;padding:2px 8px}input{width:100%;accent-color:#058379}#replay{display:grid;grid-template-columns:1.4fr 1fr;gap:22px}table{width:100%;text-align:right;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{padding:10px 4px;border-bottom:1px solid #e1ecee}td:first-child,th:first-child{text-align:left}footer{padding:16px 0;color:#58717d;font-size:13px} [hidden]{display:none!important}
+@media(max-width:760px){#replay{grid-template-columns:1fr}.stats{gap:6px}.stats b{font-size:24px}article,section{padding:12px}.record{grid-template-columns:82px 1fr 44px 44px 44px;gap:3px;font-size:13px}.record small{font-size:11px}.stats small{font-size:11px}button,select{font-size:13px;padding:6px 8px}nav{gap:4px}figcaption{font-size:11px}}
+</style>
+<header><b>低空智联　/　VLA 1.2</b><span>本地仿真　·　离线评测　·　无飞控输出</span></header>
+<main><h1>未来一秒，位移预测有多准？</h1><p id="intro"></p>
+<div class="stats"><article><small>1.2 候选 · cm</small><b class="new" id="new"></b></article><article><small>原模型 · cm</small><b class="old" id="old"></b></article><article><small>恒速外推 · cm</small><b id="speed"></b></article></div>
+<nav><button class="active">任务阶段</button><button>逐架次</button><button>原演示回放</button><button>跨楼验证</button></nav>
+<section id="panel"><div class="line"><h2 id="title"></h2><select id="sort" aria-label="排序"><option value="n">样本多到少</option><option value="gain">改善最多</option><option value="loss">退步最多</option><option value="error">新版误差最高</option></select></div><p id="note"></p><div id="list"></div></section>
+<section id="replay" hidden><div><div class="line"><h2 id="time"></h2><select id="task" aria-label="任务阶段"></select></div><div class="media"><figure><img id="rgb" alt="机载彩色图"><figcaption>机载 RGB</figcaption></figure><figure><img id="depth" alt="深度预览"><figcaption>深度预览</figcaption></figure></div>
+<input id="slider" aria-label="帧序号" type="range" min="0" value="0"><div class="line"><button id="play">播放</button><button id="prev">上一帧</button><button id="next">下一帧</button><small id="index"></small></div></div>
+<div><h2 id="cmd"></h2><small>局部坐标位移 · cm，Z 轴向上</small><table><thead><tr><th>来源</th><th>X</th><th>Y</th><th>Z</th></tr></thead><tbody id="xyz"></tbody></table><p id="error"></p><small>画面来自原地面站存档。拖动滑条查看通过时序检查的关键帧，播放按固定间隔跳帧。上方均值为整个演示架次。</small></div></section>
+<section id="folds" hidden><h2>留一栋楼训练对照</h2><p>原训练集每次留出一栋楼，其他两栋楼用于拟合。三折也用于选择修正系数，因此仅用于开发诊断。单位为 cm。</p><table><thead><tr><th>楼栋</th><th>样本</th><th>候选</th><th>恒速</th></tr></thead><tbody id="foldrows"></tbody></table><p>楼栋与种子绑定。第一栋只有一个架次，候选模型在这一折落后于恒速。</p></section>
+<footer>指标为预测与记录的三维位移欧氏距离，越低越好。原测试和额外架次均已在上一轮使用。历史传感器时间戳不完整，无法验证所有通道的因果时序。</footer></main>
+<script>
+const data=/*DATA*/, $=id=>document.getElementById(id), fmt=x=>Number(x).toFixed(2);
+let tab=0,timer=null,frames=data.frames;
+function stats(m){$('new').textContent=fmt(m.candidate);$('old').textContent=fmt(m.original);$('speed').textContent=fmt(m.velocity)}
+function show(i){
+stop();tab=i;document.querySelectorAll('nav button').forEach((b,j)=>b.classList.toggle('active',j===i));
+$('replay').hidden=i!==2;$('panel').hidden=i>1;$('folds').hidden=i!==3;document.querySelector('.stats').hidden=i===3;
+$('intro').textContent=i===2?'原演示 k6lOa7AI · 328 帧同口径对比。候选模型在这次复飞中误差更大。':i===3?'仅在原训练集的 8 个架次内进行。没有新增未见楼栋。':'额外 36 架次 · 10,702 个样本 · 各架次等权平均。候选模型在 30 个架次优于原模型，36 个架次均优于恒速。';
+stats(i===2?data.summary.test:data.summary.macro);if(i>1)return;
+$('title').textContent=i?'同一楼栋的 36 次仿真':'在哪些阶段改善，哪些阶段退步？';
+$('note').textContent=i?'楼栋 house_3，种子 710。每行展示该架次全部合格帧的平均误差。':'每行按该阶段的样本等权统计。对齐立管改善明显，进入转角仍落后于原模型。';
+const a=[...(i?data.flights:data.stages)],key=$('sort').value;
+const value=r=>({n:+r.n,gain:r.original-r.candidate,loss:r.candidate-r.original,error:+r.candidate})[key];
+a.sort((u,v)=>value(v)-value(u));let max=Math.max(...a.flatMap(r=>[+r.original,+r.candidate]));
+$('list').innerHTML='<div class="record"><b>'+(i?'架次':'阶段')+'</b><div>误差 · cm</div><span class="new">候选</span><span class="old">原版</span><span>恒速</span></div>'+a.map(r=>'<div class="record"><div>'+(i?r.run:r.cmd)+'<small>'+r.n+' 帧</small></div><div class="bars"><div class="bar" style="width:'+100*r.candidate/max+'%"></div><div class="bar o" style="width:'+100*r.original/max+'%"></div></div><span class="new">'+fmt(r.candidate)+'</span><span class="old">'+fmt(r.original)+'</span><span>'+fmt(r.velocity)+'</span></div>').join('')}
+function draw(){let i=+$('slider').value,f=frames[i];$('time').textContent='仿真时间 '+fmt(f.t)+' s';$('cmd').textContent=f.cmd;$('index').textContent=(i+1)+' / '+frames.length;
+for(let k of ['rgb','depth'])$(k).src='data:image/jpeg;base64,'+f[k];
+$('xyz').innerHTML=[['候选','pred'],['原版','old'],['记录','target']].map(([n,k])=>'<tr><td>'+n+'</td>'+f[k].map(x=>'<td>'+fmt(x*100)+'</td>').join('')+'</tr>').join('');
+$('error').textContent='本帧误差　候选 '+fmt(f.candidate)+' cm　原版 '+fmt(f.original)+' cm'}
+function stop(){clearInterval(timer);timer=null;$('play').textContent='播放'}
+function step(k){$('slider').value=(+$('slider').value+k+frames.length)%frames.length;draw()}
+$('play').onclick=()=>{if(timer)return stop();timer=setInterval(()=>step(1),350);$('play').textContent='暂停'};
+$('prev').onclick=()=>{stop();step(-1)};$('next').onclick=()=>{stop();step(1)};$('slider').oninput=()=>{stop();draw()};
+$('task').add(new Option('全部阶段',''));for(let c of new Set(data.frames.map(r=>r.cmd)))$('task').add(new Option(c,c));
+$('task').onchange=()=>{stop();frames=data.frames.filter(r=>!$('task').value||r.cmd===$('task').value);$('slider').max=frames.length-1;$('slider').value=0;draw()};
+$('sort').onchange=()=>show(tab);document.querySelectorAll('nav button').forEach((b,i)=>b.onclick=()=>show(i));
+$('foldrows').innerHTML=data.folds.map(r=>'<tr><td>'+r.held+'</td><td>'+r.n+'</td><td>'+fmt(r.full[2])+'</td><td>'+fmt(r.velocity)+'</td></tr>').join('');
+$('task').onchange();show(0)
+</script></html>

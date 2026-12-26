@@ -1,0 +1,31 @@
+#!/bin/bash
+# Sequential, isolated PX4 SITL P0 scenarios. Never use on a real vehicle.
+set -eo pipefail
+cd "$(dirname "$0")"
+export PYTHONPATH="$HOME/sunray-lab/station-libs:${PYTHONPATH:-}"
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for py in "$HOME"/sunray-sim-runs/run-*/env/bin/python;do
+ if "$py" -c 'import scipy,numpy,fastapi' 2>/dev/null;then break;fi
+done
+out=${1:-"$PWD/p0-suite"}
+mkdir -p "$out"
+run_scenario(){
+ local name=$1 wind=$2 sources=$3 log
+ log="$out/$name.log"
+ echo "SCENARIO $name wind_x=$wind sources=${sources:-<none>}"
+ if [[ "$sources" == default ]];then
+  MULTI_AUDIT_ONLY=1 TRACER_CROSSWIND="$wind" bash multi_run.sh > "$log" 2>&1
+ else
+  MULTI_AUDIT_ONLY=1 TRACER_CROSSWIND="$wind" TRACER_SOURCES="$sources" bash multi_run.sh > "$log" 2>&1
+ fi
+ local d
+ d=$(head -1 "$log")
+ printf '%s\n' "$d" > "$out/$name.path"
+ cp "$log" "$d/inspection/scenario.log"
+ "$py" multi_suite.py "$out"
+}
+# Fixed layouts and wind directions; no scenario is sent to the controller.
+run_scenario zero .15 ''
+run_scenario neighbor .15 'rise0_0:.44,rise0_1:.49'
+run_scenario crosswind_neg -.35 default
+run_scenario crosswind_pos .35 default

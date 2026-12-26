@@ -1,0 +1,41 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>低空智联 · 管段观测核验</title>
+<style>
+body{margin:0;background:#09131f;color:#e2edfa;font:15px/1.65 "Microsoft YaHei",sans-serif}main{max-width:1120px;margin:auto;padding:32px 4%}header,.tools,.line{display:flex;align-items:center;gap:18px;flex-wrap:wrap}header{justify-content:space-between;border-bottom:1px solid #284056;padding-bottom:14px}a,b,aside{color:#4ae4cc}a{text-decoration:none}h1{font-size:28px;margin:26px 0 4px}p,small,code{color:#9cb3c9}p{margin-top:0}section{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin:22px 0}article,select,.panel{background:#122236;border:1px solid #29425a;border-radius:10px;padding:14px}article b{font:600 25px/1.7 Consolas,monospace;display:block}select{color:inherit;padding:6px}label{cursor:pointer}input{accent-color:#46e4ca}h2{font-size:18px}.tools{margin-bottom:14px}.line{gap:10px;border-top:1px solid #2a3b50;padding:10px 0}.line strong{width:96px;font:16px Consolas}.strip{display:flex;flex:1;min-width:135px;height:14px;gap:1px}.strip i{flex:1;background:#28bfad}.strip i.low{background:#f7b854}.strip i.none{background:#f26d6d}.line span{width:145px;text-align:right;font:14px Consolas}.line small{width:100%;padding-left:106px;color:#f6be77}.panel{padding:14px 20px;margin-bottom:20px}aside{font-size:13px}footer{margin-top:25px;color:#9cb3c9}em{font-style:normal;color:#ffc576}code{font-family:Consolas}
+</style>
+<main>
+<header><b>低空智联　/　SUNRAY-150</b><code>PX4 SITL　·　飞后核验</code><a href="Station.html">打开三维回放 ↗</a></header>
+<h1>管段观测覆盖</h1>
+<p id="summary"></p>
+<div class="tools"><label>至少 <select id="threshold"><option>1</option><option selected>3</option><option>5</option><option>10</option><option>20</option></select> 帧</label><label>对照架次 <select id="run"></select></label><a href="coverage.csv">本轮分段数据 ↗</a></div>
+<section id="cards"></section>
+<div class="panel" id="actions"></div>
+<h2>逐段检查</h2>
+<div class="tools"><select id="group"><option value="all">全部管段</option></select><label><input id="gaps" type="checkbox" checked> 只看观测不足</label><aside>青色达标　<em>黄色不足</em>　<span style="color:#ff8484">红色无观测</span></aside></div>
+<div class="panel" id="rows"></div>
+<footer>将每段管道等分成不超过 10 厘米的小段，按长度加权。每帧同一小段最多计一次。悬停色块可查看帧数，缺口距离从该管段的设计起点计算。<br>飞后使用参考位姿还原 RGB-D 管色点，按最近管轴归属并检查与管表面的距离，容差 3.5 厘米。接头、阀门和遮挡会影响归属。该指标衡量仿真中的几何可见性，不能证明已识别管道、检出泄漏或完成安全检查。</footer>
+</main>
+<script>
+const runs=__RUNS__, plans=__PLANS__, names={all:'全管网',Header:'东西横管',north:'北侧连接管',Rise:'立管',Tap:'入户支管',Feed:'进气管'}, $=k=>document.getElementById(k);
+runs.forEach((r,i)=>$('run').add(new Option((i?'上一轮 · ':'本轮 · ')+r.run,i)));
+for(let k in names)if(k!='all')$('group').add(new Option(names[k],k));
+function draw(){
+const n=+$('threshold').value, current=runs[+$('run').value], old=runs[1], es=current.edges;
+$('summary').textContent=current.frames+' 帧 RGB-D 数据　·　'+es.length+' 段设计管线　·　每段按独立时间戳计数';
+function score(r,k){let L=0,V=0;for(let e of r.edges)if(k==='all'||e.group===k){L+=e.length;V+=e.length*e.hits.filter(v=>v>=n).length/e.hits.length}return [100*V/L,L-V]}
+$('cards').innerHTML=Object.keys(names).map(k=>{let [v,m]=score(current,k),delta=old?v-score(old,k)[0]:0;return '<article>'+names[k]+'<b>'+v.toFixed(2)+'%</b><small>缺 '+m.toFixed(2)+' m<br>'+(old&&current!==old?'较上轮 '+(delta>0?'+':'')+delta.toFixed(2)+' 个百分点':'　')+'</small></article>'}).join('');
+$('actions').hidden=current!==runs[0]||!plans.length;
+$('actions').innerHTML='<b>低空扫描后的补扫决策</b>'+plans.map(a=>'<div>'+({west:'西侧',east:'东侧',north:'北侧'})[a.side]+'　'+a.risers.length+' 根候选立管　'+(a.passes.length?'计划高度 '+a.passes.map(v=>v.toFixed(2)+' m').join(' / '):'未请求补扫')+'</div>').join('');
+let html='';
+for(let e of es){
+if($('group').value!=='all'&&e.group!==$('group').value)continue;
+let h=e.hits,step=e.length/h.length,bad=h.filter(v=>v<n).length;
+if($('gaps').checked&&!bad)continue;
+let gaps=[],start=null;
+for(let i=0;i<=h.length;i++){if(h[i]<n){if(start===null)start=i}else if(start!==null){gaps.push((step*start).toFixed(2)+'–'+(step*i).toFixed(2)+' m');start=null}}
+html+='<div class="line"><strong>'+e.id+'</strong><div class="strip">'+h.map((v,i)=>'<i class="'+(!v?'none':v<n?'low':'')+'" title="'+(step*i).toFixed(2)+' m · '+v+' 帧"></i>').join('')+'</div><span>'+((h.length-bad)*step).toFixed(2)+' / '+e.length.toFixed(2)+' m</span>'+(bad?'<small>待核查　'+gaps.join('，')+'</small>':'')+'</div>';
+}
+$('rows').innerHTML=html||'该筛选条件下没有待核查管段。'
+}
+document.addEventListener('change',draw);draw();
+</script></html>

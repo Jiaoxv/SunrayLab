@@ -1,0 +1,77 @@
+# ============================================================================
+#  pipe_detection2 参数（针对 Livox Mid-360 + 直径 5~10 cm 管道）
+#  修改后重启节点生效；运行时也可以用 rosparam set + 重新 launch
+# ============================================================================
+
+# ---------- 输入 ----------
+cloud_topic: "/livox/lidar"
+
+# ---------- ROI（雷达坐标系，单位 m）----------
+# Mid-360 垂直视场 -7°~52°，把 ROI 限制在实际关心的区域能省很多算力
+x_min: -0.5
+x_max: 6.0
+y_min: -3.0
+y_max: 3.0
+z_min: -0.5
+z_max: 3.5
+
+# ---------- 降采样 ----------
+voxel_leaf: 0.005          # 单帧 5 mm；细管不要调大
+viz_voxel: 0.02            # 给 rviz 看的稀疏点云体素（软件渲染下别调小）
+
+# ---------- 多帧累积（场景相对静止时使用）----------
+enable_accumulation: true
+accumulate_frames: 30      # 10 Hz 下约 3 s
+detect_every_n_frames: 3   # 每 3 帧检测一次，省 CPU
+accumulate_voxel: 0.004
+
+# ---------- 去水平面 ----------
+remove_planes: true
+max_planes: 2
+plane_distance_threshold: 0.04
+plane_angle_tolerance_deg: 12.0
+plane_min_inliers: 150
+plane_max_iterations: 200   # 平面 RANSAC 迭代数；累积点云大时这是主要耗时项
+
+# ---------- 聚类 ----------
+cluster_tolerance: 0.02    # 管子和背景粘在一起时调小；2 cm 能有效拆开大簇
+min_cluster_size: 20
+max_cluster_size: 20000
+
+# ---------- 圆柱 RANSAC ----------
+cylinder_distance_threshold: 0.012   # 点到圆柱面的距离阈值
+radius_min: 0.020                    # 直径 4 cm
+radius_max: 0.065                    # 直径 13 cm
+normal_radius: 0.0                   # 法向估计半径；0=自动 max(0.3*radius_min, 3*voxel_leaf)
+cylinder_max_iterations: 1500
+max_cylinders_per_cluster: 2
+
+# ---------- 精修 ----------
+refine_iterations: 3
+refine_tolerance: 0.010
+
+# ---------- 几何校验（滤掉栏杆、桌边、横梁的关键）----------
+min_inlier_points: 25
+min_inlier_ratio: 0.10     # 管道混在大簇里时会被稀释；误检多就往上调
+min_coverage_deg: 60.0     # 圆弧至少要看到 60°；误检多就调到 90
+min_length: 0.12           # 0.25 会漏掉较短的可见管段
+min_aspect_ratio: 3.0
+max_rms: 0.015
+
+# ---------- 轴向先验（水管≈水平）----------
+enforce_horizontal_axis: true
+max_axis_tilt_deg: 25.0
+
+# ---------- 跟踪 ----------
+max_association_distance: 0.40
+min_axis_alignment: 0.85
+position_alpha: 0.60
+axis_alpha: 0.50
+radius_alpha: 0.40
+min_hits_to_publish: 2     # 连续命中 2 次才对外发布（压住单帧误检）
+max_missed_frames: 8
+track_timeout_sec: 1.0
+
+# v2: perpendicular distance, radius difference / larger radius
+lateral_gate_m: 0.10
+relative_radius_gate: 0.35

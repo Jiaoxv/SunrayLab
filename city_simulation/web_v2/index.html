@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="zh-CN" class="lyoncity-v2">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>低空智联 · 无人机燃气巡检地面站 LyonCity_V2</title>
+<link rel="stylesheet" href="/v2/css/app.css">
+<script src="/static/vendor/vue.js"></script>
+<script type="importmap">{ "imports": { "three": "/static/vendor/three.module.js" } }</script>
+</head>
+<body>
+<div id="root">
+<div id="app" v-cloak :class="{'left-collapsed':!ui.left,'right-collapsed':!ui.right,'dock-collapsed':!ui.dock,'map-max':ui.mapMax}">
+
+  <!-- ───────── top bar ───────── -->
+  <header class="topbar">
+    <div class="brand"><svg viewBox="0 0 24 24" class="ico"><path d="M4 14 12 9l8 5M4 18l8 5 8-5M12 3v6"/></svg><span>低空智联</span><small>无人机燃气管网智慧巡检地面站 V2</small></div>
+    <div class="sep"></div>
+    <div class="tb-item"><label>设备连接</label><b :class="okClass">{{ vehicles.length ? (onlineVehicle ? '已连接 ' + onlineVehicle : '离线') : '无设备' }}</b></div>
+    <div class="tb-item"><label>飞行模式</label><b>{{ tel.flight_mode || '—' }}</b></div>
+    <div class="tb-item"><label>电量</label><b :class="batteryClass">{{ pct(tel.battery && tel.battery.remaining) }}</b></div>
+    <div class="tb-item"><label>链路</label><b>{{ tel.link ? tel.link.rtt_ms + ' ms' : '—' }}</b></div>
+    <div class="tb-item"><label>时间</label><b class="mono">{{ clock }}</b></div>
+    <div class="grow"></div>
+    <span class="badge" :class="'b-' + mode.toLowerCase()">{{ modeLabel }}</span>
+    <span class="badge" :class="evaluation ? 'b-eval' : 'b-inspect'">{{ evaluation ? 'EVALUATION 评估模式' : 'INSPECTION 巡检模式' }}</span>
+    <span class="badge" :class="ws.connected ? 'b-ok' : 'b-bad'">{{ wsStatus }}</span>
+    <button class="tbtn" title="恢复默认布局" @click="resetLayout">布局</button>
+    <button class="tbtn" title="独立窗口" @click="openWindow">独立窗口</button>
+    <button class="tbtn" title="全屏 (F)" @click="fullscreen">全屏</button>
+    <button class="tbtn" title="折叠左栏 [" @click="ui.left = !ui.left">‹</button>
+    <button class="tbtn" title="折叠右栏 ]" @click="ui.right = !ui.right">›</button>
+  </header>
+
+  <!-- ───────── side navigation ───────── -->
+  <nav class="sidenav">
+    <button v-for="p in pages" :key="p.id" :class="{on: page === p.id}" :title="p.name + ' (' + p.key + ')'" @click="go(p.id)">
+      <svg viewBox="0 0 24 24" class="ico" v-html="p.icon"></svg><span>{{ p.name }}</span></button>
+  </nav>
+
+  <!-- ───────── left panel (contextual) ───────── -->
+  <aside class="panel left">
+    <div class="ph">{{ leftTitle }}<button class="mini" @click="ui.left=false">‹</button></div>
+    <div class="pc">
+      <template v-if="leftKind==='mission'">
+        <div class="row"><button class="btn primary" @click="newMission">新建任务</button><button class="btn" @click="refresh">刷新</button></div>
+        <div class="sub">任务列表</div>
+        <div class="list">
+          <div v-for="m in missions" :key="m.id" class="item" :class="{sel: mission && mission.id === m.id}" @click="selectMission(m)">
+            <div class="l1"><b>{{ m.name || m.id }}</b><span class="tag" :class="'t-' + (m.source || 'simulated')">{{ srcLabel(m.source) }}</span></div>
+            <div class="l2 mono">{{ m.id }} · {{ m.state || m.status }}{{ m.frames != null ? ' · ' + m.frames + ' 帧' : '' }}</div>
+          </div>
+          <div v-if="!missions.length" class="empty">暂无任务</div>
+        </div>
+        <div class="sub">当前任务</div>
+        <table class="kv" v-if="mission"><tr><td>任务编号</td><td>{{ mission.id }}</td></tr><tr><td>状态</td><td>{{ meta.state || mission.state }}</td></tr>
+          <tr><td>无人机</td><td>{{ mission.vehicle_id }}</td></tr><tr><td>数据来源</td><td>{{ srcLabel(mission.source) }}</td></tr>
+          <tr><td>已接收帧</td><td>{{ meta.accepted || 0 }}</td></tr><tr><td>重复帧</td><td>{{ meta.duplicates || 0 }}</td></tr><tr><td>缺口</td><td>{{ meta.gaps || 0 }}</td></tr></table>
+        <div v-else class="empty">请选择任务</div>
+        <div class="row" v-if="mission">
+          <button class="btn" :disabled="!canReplay" @click="replay()">回放</button>
+          <button class="btn" :disabled="mission.provider === 'lyoncity_file'" @click="live()">实时</button>
+          <button class="btn danger" :disabled="!canFinish" @click="finishMission">结束任务</button>
+        </div>
+        <div class="note">飞控尚未接入：任务“执行”仅连接模拟/回放数据，不会下发任何飞行指令。</div>
+      </template>
+
+      <template v-else-if="leftKind==='devices'">
+        <div class="sub">无人机</div>
+        <div class="list">
+          <div v-for="v in vehicles" :key="v.vehicle_id" class="item" :class="{sel: tel.vehicle_id === v.vehicle_id}" @click="followVehicle(v)">
+            <div class="l1"><b>{{ v.vehicle_id }}</b><span class="dot" :class="v.online ? 'd-ok' : 'd-off'"></span></div>
+            <div class="l2">{{ v.online ? '在线 · ' + (v.state || '') : '离线' }} · 任务 {{ v.missions }}</div>
+          </div>
+          <div v-if="!vehicles.length" class="empty">尚未接入设备。运行 examples\send_telemetry.py 或 ROS 桥接后自动出现。</div>
+        </div>
+        <div class="sub">传感器状态（来自遥测）</div>
+        <table class="kv"><tr><td>SLAM</td><td>{{ tel.slam ? (tel.slam.state || '—') + ' / ' + pct(tel.slam.confidence) : '未接入' }}</td></tr>
+          <tr><td>匹配点</td><td>{{ tel.slam && tel.slam.matches != null ? tel.slam.matches : '—' }}</td></tr><tr><td>激光雷达</td><td>{{ tel.lidar_points != null ? tel.lidar_points + ' 点/帧' : '未接入' }}</td></tr>
+          <tr><td>深度相机</td><td>{{ tel.valid_depth != null ? tel.valid_depth + ' 有效像素' : '未接入' }}</td></tr><tr><td>气体传感器</td><td>{{ gas.length ? gas.length + ' 样本' : '未接入' }}</td></tr></table>
+      </template>
+
+      <template v-else-if="leftKind==='layers'">
+        <div v-for="grp in layerGroups" :key="grp.id" class="sub">{{ grp.name }}<span class="hint">{{ grp.note }}</span></div>
+        <div class="layer-grid">
+          <div v-for="grp in layerGroups" :key="grp.id" class="layer-col">
+            <div v-for="l in layersOf(grp.id)" :key="l.id" class="layer" :class="{na: !l.available}">
+              <label><input type="checkbox" v-model="layerOn[l.id]" :disabled="!l.available"> {{ l.name }}</label>
+              <span class="tag" :class="l.available ? 't-ok' : 't-na'">{{ l.available ? '可用' : (l.id === 'truth' ? '需评估模式' : (l.note || '待接入')) }}</span>
+            </div>
+          </div>
+        </div>
+        <div class="sub">着色方式</div>
+        <div class="seg"><button v-for="m in colorModes" :key="m.id" :class="{on: colorMode === m.id}" @click="setColorMode(m.id)">{{ m.name }}</button></div>
+        <div class="note">数据缺失时显示「未知」，不填充虚构年代/用途/压力。</div>
+      </template>
+
+      <template v-else-if="leftKind==='buildings'">
+        <input class="inp" v-model.trim="bQuery" placeholder="搜索建筑编号 / 用途…">
+        <div class="sub">{{ filteredBuildings.length }} 栋 · 点击选中，双击聚焦</div>
+        <div class="list scroll">
+          <div v-for="b in filteredBuildings" :key="b.id" class="item" :class="{sel: selected && selected.id === b.id}" @click="selectBuilding(b.id)" @dblclick="focusBuilding(b.id)">
+            <div class="l1"><b>{{ b.id }}</b><span class="tag">{{ b.height_m.toFixed(1) }} m</span><span v-if="b.is_residential" class="tag t-ok">住宅</span></div>
+            <div class="l2">{{ b.usage || '用途未知' }} · {{ b.date_apparition || '年代未知' }}</div>
+          </div>
+        </div>
+        <div class="sub">属性</div>
+        <table class="kv" v-if="selected"><tr v-for="k in bKeys" :key="k.key"><td>{{ k.label }}</td><td>{{ showVal(selected[k.key]) }}</td></tr></table>
+        <div v-else class="empty">点击建筑查看属性</div>
+      </template>
+
+      <template v-else-if="leftKind==='alerts'">
+        <div class="sub">告警 ({{ alerts.length }})</div>
+        <div class="list scroll">
+          <div v-for="a in alerts" :key="a.id" class="item alert" :class="'a-' + a.level" @click="focusPoint(a.position)">
+            <div class="l1"><b>{{ a.label }}</b><span class="tag">{{ levelName(a.level) }}</span></div><div class="l2">{{ a.time }}</div>
+          </div>
+          <div v-if="!alerts.length" class="empty">无告警</div>
+        </div>
+        <div class="sub">任务状态机</div>
+        <div class="states"><span v-for="s in states" :key="s" :class="{on: s === meta.state, done: states.indexOf(meta.state) > states.indexOf(s)}">{{ s }}</span></div>
+      </template>
+
+      <template v-else-if="leftKind==='mapping'">
+        <div class="sub">点云显示</div>
+        <div class="fld"><label>点大小 <b>{{ ui.pointSize.toFixed(2) }} m</b></label><input type="range" min="0.03" max="0.6" step="0.01" v-model.number="ui.pointSize"></div>
+        <div class="fld"><label>密度 <b>{{ ui.density }}%</b></label><input type="range" min="5" max="100" step="5" v-model.number="ui.density"></div>
+        <div class="fld"><label>高度裁剪 <b>{{ ui.zClip[0].toFixed(0) }} – {{ ui.zClip[1].toFixed(0) }} m</b></label>
+          <input type="range" min="-5" max="80" step="1" v-model.number="ui.zClip[0]"><input type="range" min="-5" max="80" step="1" v-model.number="ui.zClip[1]"></div>
+        <div class="seg"><button :class="{on: ui.mapScope==='local'}" @click="setScope('local')">局部地图</button><button :class="{on: ui.mapScope==='global'}" @click="setScope('global')">全局地图</button></div>
+        <div class="sub">重建参数（服务端）</div>
+        <table class="kv"><tr><td>体素</td><td>{{ recon.voxel_m || '—' }} m</td></tr><tr><td>距离裁剪</td><td>{{ recon.config ? recon.config.min_range_m + ' – ' + recon.config.max_range_m + ' m' : '—' }}</td></tr>
+          <tr><td>离群点半径</td><td>{{ recon.config ? recon.config.outlier_radius_m + ' m' : '—' }}</td></tr></table>
+        <div class="row"><button class="btn" @click="api('POST', '/api/v1/maps/' + mid + '/build').then(refreshMap)">离线重建</button>
+          <button class="btn" @click="buildMesh">生成表面</button><button class="btn" @click="loadMesh">加载表面</button></div>
+        <div class="row"><button class="btn" v-for="f in ['ply','pcd','glb','obj','csv','json']" :key="f" @click="exportCloud(f)">{{ f.toUpperCase() }}</button></div>
+        <div class="note">表面只来自已观测体素；未观测区域保持空白。导出附带坐标原点、轴、单位、时间范围与来源。</div>
+      </template>
+
+      <template v-else-if="leftKind==='defects'">
+        <div class="sub">缺陷 ({{ defects.length }})</div>
+        <div class="list scroll">
+          <div v-for="(d, i) in defects" :key="d.id || i" class="item alert" :class="'a-' + (d.confidence > 0.7 ? 'high' : 'medium')" @click="focusPoint(d.position)">
+            <div class="l1"><b>{{ d.kind || '未知类型' }}</b><span class="tag">{{ pct(d.confidence) }}</span></div><div class="l2">{{ d.id }} · t={{ d.t != null ? d.t.toFixed(1) : '—' }}</div>
+          </div>
+          <div v-if="!defects.length" class="empty">未接入缺陷识别结果（算法接口待联调）</div>
+        </div>
+        <div class="note">缺陷识别由算法接口提供，地面站只做标记与展示。</div>
+      </template>
+
+      <template v-else-if="leftKind==='gas'">
+        <div class="sub">示踪气体图层（无量纲）</div>
+        <label class="chk"><input type="checkbox" v-model="ui.gasScatter"> 三维浓度散点</label>
+        <label class="chk"><input type="checkbox" v-model="ui.gasSlice"> 高度切片热力图（估计）</label>
+        <div class="fld"><label>切片高度 <b>{{ ui.sliceZ.toFixed(1) }} m</b></label><input type="range" min="0" max="12" step="0.5" v-model.number="ui.sliceZ"></div>
+        <label class="chk"><input type="checkbox" v-model="ui.windArrow"> 风向箭头</label>
+        <table class="kv"><tr><td>当前读数</td><td>{{ gasNow != null ? gasNow.toFixed(3) : '—' }}</td></tr><tr><td>峰值</td><td>{{ gasPeak }}</td></tr>
+          <tr><td>风速 / 风向</td><td>{{ windText }}</td></tr><tr><td>复检次数</td><td>{{ events.filter(e => e.kind === 'anomaly').length }}</td></tr></table>
+        <div class="note">插值产生的浓度分布为估计值；不转换为 ppm / %LEL。</div>
+      </template>
+    </div>
+  </aside>
+
+  <!-- ───────── center: 3D view / data pages ───────── -->
+  <main class="center">
+    <div id="view3d" ref="view3d" v-show="isMapPage">
+      <div class="hud tl">
+        <div class="seg"><button v-for="v in views" :key="v.id" :class="{on: ui.view === v.id}" :title="v.hint" @click="setView(v.id)">{{ v.name }}</button></div>
+        <div class="seg"><button :class="{on: !ui.ortho}" @click="setOrtho(false)">透视</button><button :class="{on: ui.ortho}" @click="setOrtho(true)">正交</button></div>
+        <div class="seg"><button :class="{on: ui.map2d}" @click="ui.map2d = true">2D</button><button :class="{on: !ui.map2d}" @click="ui.map2d = false">3D</button></div>
+        <button class="btn" :class="{on: measuring}" @click="toggleMeasure">测量</button>
+      </div>
+      <div class="hud tr">
+        <div class="compass"><svg viewBox="0 0 64 64"><g :style="{transform:'rotate(' + (-azimuth) + 'deg)', transformOrigin: '32px 32px'}"><path d="M32 6 38 34 32 30 26 34Z" fill="#ff6b6b"/><path d="M32 58 26 30 32 34 38 30Z" fill="#cfe3ff"/></g><text x="32" y="13" text-anchor="middle" font-size="10" fill="#fff">N</text></svg></div>
+        <div class="scale"><i :style="{width: scalePx + 'px'}"></i><span>{{ scaleLabel }}</span></div>
+      </div>
+      <div class="hud bl">
+        <span class="pill" v-if="measuring">{{ measureText }}</span>
+        <span class="pill" v-if="selected">已选 {{ selected.id }} · {{ selected.height_m.toFixed(1) }} m · {{ selected.usage || '用途未知' }}</span>
+        <span class="pill" v-if="mission">{{ modeLabel }} · {{ mission.id }}</span>
+      </div>
+      <div class="loading" v-if="loading">{{ loadingText }}</div>
+    </div>
+
+    <div class="datapage" v-if="page==='devices'">
+      <h2>设备管理</h2>
+      <table class="tbl"><tr><th>编号</th><th>状态</th><th>任务数</th><th>位置 (ENU)</th><th>电量</th><th>链路</th></tr>
+        <tr v-for="v in vehicles" :key="v.vehicle_id"><td>{{ v.vehicle_id }}</td><td><span class="dot" :class="v.online ? 'd-ok' : 'd-off'"></span> {{ v.online ? '在线' : '离线' }}</td><td>{{ v.missions }}</td>
+          <td class="mono">{{ v.position ? v.position.map(x => x.toFixed(1)).join(', ') : '—' }}</td><td>{{ pct(v.battery && v.battery.remaining) }}</td><td>{{ v.link ? v.link.rtt_ms + ' ms' : '—' }}</td></tr></table>
+      <h3>接入方式</h3>
+      <pre class="code">ROS 桥接 → ws://&lt;本机&gt;:8830/ws/v1/ingest?mission_id=任务号&amp;vehicle_id=SUNRAY-150&amp;source=simulated
+示例：python examples\send_telemetry.py --mission mission_demo</pre>
+      <div class="note">见 docs/CODEX_INTEGRATION.md。实机适配不在本阶段范围。</div>
+    </div>
+
+    <div class="datapage" v-if="page==='history'">
+      <h2>历史任务</h2>
+      <table class="tbl clickable"><tr><th>任务</th><th>编号</th><th>来源</th><th>状态</th><th>帧数</th><th>时长</th><th>泄漏</th><th>操作</th></tr>
+        <tr v-for="m in missions" :key="m.id" :class="{sel: mission && mission.id === m.id}" @click="selectMission(m)">
+          <td>{{ m.name || m.id }}</td><td class="mono">{{ m.id }}</td><td>{{ srcLabel(m.source) }}</td><td>{{ m.state || m.status }}</td><td>{{ m.frames != null ? m.frames : '—' }}</td><td>{{ durText(m.duration_s) }}</td>
+          <td>{{ m.leaks != null ? m.leaks : '—' }}</td><td><button class="btn mini" @click.stop="selectMission(m); replay()">回放</button><button class="btn mini" @click.stop="compare(m)">对比</button></td></tr></table>
+      <div class="sub" v-if="compareList.length">任务对比 ({{ compareList.length }})</div>
+      <table class="tbl" v-if="compareList.length"><tr><th>指标</th><th v-for="c in compareList" :key="c.id">{{ c.id }}</th></tr>
+        <tr v-for="k in compareKeys" :key="k.key"><td>{{ k.label }}</td><td v-for="c in compareList" :key="c.id">{{ compareValue(c, k) }}</td></tr></table>
+      <div class="note">历史数据完整保留：LyonCity 2,363 帧任务 + Sunray-Next 567 帧复飞记录。</div>
+    </div>
+
+    <div class="datapage" v-if="page==='analytics'">
+      <h2>数据统计</h2>
+      <div class="cards">
+        <div class="card"><label>任务数</label><b>{{ missions.length }}</b></div><div class="card"><label>当前任务点云</label><b>{{ fmtNum(recon.alive || cloudCount) }}</b></div>
+        <div class="card"><label>气体样本</label><b>{{ fmtNum(gas.length) }}</b></div><div class="card"><label>事件</label><b>{{ events.length }}</b></div>
+        <div class="card"><label>泄漏估计</label><b>{{ leaks.length }}</b></div><div class="card"><label>覆盖率</label><b>{{ pct(coverage) }}</b></div>
+      </div>
+      <h3>事件类型分布</h3>
+      <div class="bars"><div v-for="b in eventBars" :key="b.k" class="bar"><span>{{ b.k }}</span><i :style="{width: b.pct + '%'}"></i><em>{{ b.n }}</em></div></div>
+      <h3>气体读数分布（无量纲）</h3>
+      <div class="bars"><div v-for="b in gasBars" :key="b.k" class="bar"><span>{{ b.k }}</span><i :style="{width: b.pct + '%'}"></i><em>{{ b.n }}</em></div></div>
+    </div>
+
+    <div class="datapage" v-if="page==='reports'">
+      <h2>报告中心</h2>
+      <div class="row"><button class="btn primary" :disabled="!mission" @click="genReport">生成巡检报告</button>
+        <a class="btn" v-if="reportUrl" :href="reportUrl + '?format=html'" target="_blank">HTML</a><a class="btn" v-if="reportUrl" :href="reportUrl + '?format=pdf'">PDF</a>
+        <a class="btn" v-if="reportUrl" :href="reportUrl + '?format=json'">JSON</a><a class="btn" v-if="reportUrl" :href="reportUrl + '?format=csv'">CSV</a></div>
+      <div class="sub" v-if="report">报告章节（仿真巡检报告）</div>
+      <table class="tbl" v-if="report"><tr><th>章节</th><th>内容</th></tr><tr v-for="s in report" :key="s.title"><td>{{ s.title }}</td><td class="wrap">{{ s.summary }}</td></tr></table>
+      <div class="note">报告明确标注为仿真巡检报告；示例文件：reports/sample_inspection_report.pdf（基于 Sunray-Next 历史仿真记录）。</div>
+    </div>
+
+    <div class="datapage" v-if="page==='settings'">
+      <h2>系统设置</h2>
+      <div class="fld row"><label>评估模式（允许读取仿真真值）</label><button class="btn" :class="{on: evaluation}" @click="toggleEvaluation">{{ evaluation ? '关闭' : '开启' }}</button>
+        <span class="hint">正常巡检模式不会请求泄漏源真值。</span></div>
+      <div class="fld"><label>回放速度</label><input type="range" min="1" max="100" step="1" v-model.number="ui.speed"> <b>×{{ ui.speed }}</b></div>
+      <h3>接口协议</h3>
+      <table class="kv"><tr><td>协议版本</td><td>{{ health.protocol_version }}</td></tr><tr><td>运行模式</td><td>{{ health.mode }}</td></tr><tr><td>数据类型</td><td class="wrap">{{ (health.data_types || []).join(', ') }}</td></tr>
+        <tr><td>服务运行</td><td>{{ health.uptime_s }} s</td></tr><tr><td>坐标原点</td><td>EPSG:2154 840710 / 6521090 · 170.34 m</td></tr></table>
+      <h3>文档与入口</h3>
+      <div class="row"><a class="btn" href="/docs/CODEX_INTEGRATION.md" target="_blank">CODEX_INTEGRATION</a><a class="btn" href="/docs/WEBSOCKET_PROTOCOL.md" target="_blank">WebSocket 协议</a>
+        <a class="btn" href="/docs/API_REFERENCE.md" target="_blank">API 参考</a><a class="btn" href="/legacy/" target="_blank">旧版界面</a></div>
+    </div>
+  </main>
+
+  <!-- ───────── right panel: instruments ───────── -->
+  <aside class="panel right">
+    <div class="ph"><button class="mini" @click="ui.right=false">›</button>飞行仪表</div>
+    <div class="pc">
+      <div class="gauges">
+        <div class="gauge"><label>高度 AGL</label><b>{{ tel.altitude_agl != null ? tel.altitude_agl.toFixed(1) : '—' }}</b><small>m</small></div>
+        <div class="gauge"><label>水平速度</label><b>{{ tel.speed_h != null ? tel.speed_h.toFixed(2) : '—' }}</b><small>m/s</small></div>
+        <div class="gauge"><label>垂直速度</label><b>{{ tel.speed_v != null ? tel.speed_v.toFixed(2) : '—' }}</b><small>m/s</small></div>
+        <div class="gauge"><label>航向</label><b>{{ tel.yaw_deg != null ? tel.yaw_deg.toFixed(0) + '°' : '—' }}</b><small>{{ headingName }}</small></div>
+        <div class="gauge"><label>航程</label><b>{{ tel.distance_m != null ? tel.distance_m.toFixed(0) : '—' }}</b><small>m</small></div>
+        <div class="gauge wide"><label>位置 (ENU)</label><b class="mono small">{{ tel.position ? tel.position.map(x => x.toFixed(1)).join(' / ') : '—' }}</b><small>m</small></div>
+      </div>
+      <div class="sub">气体浓度（示踪 · 无量纲）</div>
+      <div class="spark"><svg viewBox="0 0 300 70" preserveAspectRatio="none"><polyline :points="sparkPoints" fill="none" stroke="#ffb347" stroke-width="1.5"/><line x1="0" y1="66" x2="300" y2="66" stroke="#ff6b6b" stroke-dasharray="4 3" stroke-width="1"/></svg>
+        <div class="spark-l"><b>{{ gasNow != null ? gasNow.toFixed(3) : '—' }}</b><span>阈值 0.085</span></div></div>
+      <div class="sub">机载画面</div>
+      <div class="cam"><img v-if="imageUrl" :src="imageUrl"><div v-else class="empty">未接入图像</div><span class="tag" v-if="imageUrl">{{ tel.t != null ? 't=' + tel.t.toFixed(1) + ' s' : '' }}</span></div>
+      <div class="sub">定位结果 ({{ leaks.length }})</div>
+      <div class="list scroll">
+        <div v-for="(l, i) in leaks" :key="l.id || i" class="item leak" :class="'lk-' + (l.status || 'candidate')" @click="focusPoint(l.position)">
+          <div class="l1"><b>{{ l.id || '泄漏点 ' + (i + 1) }}</b><span class="tag">{{ statusName(l.status) }}</span></div>
+          <div class="l2 mono">{{ l.position ? l.position.map(x => x.toFixed(2)).join(', ') : '位置未知' }} · 置信 {{ l.confidence != null ? pct(l.confidence) : '未提供' }}<span v-if="l.source === 'demo_proxy'"> · 演示代理</span></div>
+        </div>
+        <div v-if="!leaks.length" class="empty">尚无定位结果</div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ───────── bottom dock ───────── -->
+  <footer class="dock">
+    <div class="dtabs"><button v-for="t in dockTabs" :key="t.id" :class="{on: ui.dockTab === t.id}" @click="ui.dockTab = t.id">{{ t.name }}</button>
+      <span class="grow"></span><span class="mono small">FPS {{ fps }} · 点 {{ fmtNum(cloudCount) }}{{ memText }}</span></div>
+    <div class="dbody">
+      <div v-if="ui.dockTab==='curve'" class="curves">
+        <div class="curve"><label>气体读数</label><svg viewBox="0 0 600 70" preserveAspectRatio="none"><polyline :points="sparkPoints600" fill="none" stroke="#ffb347" stroke-width="1.4"/></svg></div>
+        <div class="curve"><label>高度 <i class="c1"></i> / 水平速度 <i class="c2"></i></label><svg viewBox="0 0 600 70" preserveAspectRatio="none"><polyline :points="altPoints" fill="none" stroke="#5de7d3" stroke-width="1.4"/><polyline :points="spdPoints" fill="none" stroke="#6ea8ff" stroke-width="1.4"/></svg></div>
+      </div>
+      <div v-else-if="ui.dockTab==='progress'" class="progress">
+        <div class="pbar"><i :style="{width: pct(coverage)}"></i></div><span>巡检覆盖率 {{ pct(coverage) }}</span><span>重建帧 {{ recon.frames || '—' }}</span>
+        <span>已观测面片 {{ patches.length }}</span><span>管段 {{ segments.length }}</span><span>阶段 {{ meta.state || '—' }}</span></div>
+      <div v-else-if="ui.dockTab==='timeline'" class="timeline">
+        <input type="range" min="0" :max="Math.max(1, tMax)" step="0.1" :value="tel.t || 0" @input="seek($event.target.value)">
+        <div class="ticks"><span v-for="(e, i) in events" :key="i" class="tick" :class="'tk-' + e.kind" :style="{left: (e.t / Math.max(tMax, 0.1) * 100) + '%'}" :title="e.t.toFixed(1) + 's ' + e.label" @click="seek(e.t)"></span></div>
+        <span class="mono small">{{ (tel.t || 0).toFixed(1) }} s / {{ tMax.toFixed(1) }} s</span>
+      </div>
+      <div v-else class="log">
+        <div v-for="(e, i) in logLines" :key="i" class="line" :class="'lg-' + e.level"><span class="mono">{{ e.time }}</span><span>{{ e.text }}</span></div>
+      </div>
+    </div>
+  </footer>
+</div>
+</div>
+<script type="module" src="/v2/js/app.js"></script>
+</body>
+</html>

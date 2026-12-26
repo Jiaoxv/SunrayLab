@@ -1,0 +1,19 @@
+# Python 3.10 (tested with D:/LyonCityTools/venv, Python 3.10.11)
+# GIS 预处理
+pyproj==3.7.1
+numpy==2.2.6
+shapely==2.1.2
+pillow==12.3.0
+matplotlib==3.10.9
+requests==2.34.2
+scipy==1.15.3
+# 地面站后端
+fastapi==0.99.1
+uvicorn==0.22.0
+# 测试
+websockets==10.4
+# 可选（仅复用模型检查/转换时）
+trimesh==5.2.6
+pygltflib==1.16.5
+
+pymupdf==1.28.2

@@ -46,7 +46,11 @@ for i,g in enumerate(data['segments']):
     a=Vector(g['a']);b=Vector(g['b'])
     bpy.ops.mesh.primitive_cylinder_add(vertices=20,radius=g['r']+.012,depth=(b-a).length,location=(a+b)*.5)
     o=bpy.context.object;o.name='Cylinder %02d'%i;o.rotation_euler=(b-a).to_track_quat('Z','Y').to_euler()
-    o['observations']=g['hits'];o['fitted_radius_m']=g['r'];move(o,pipes,line)
+    if 'hits' in g:
+        o['observations']=g['hits']
+        if data['side']!='blind':o['fitted_radius_m']=g['r']
+    else:o['estimated_link']=True
+    move(o,pipes,line)
 for g in data.get('gases',[data]):
     for p in g['points']:ball(p,.16,'Synthetic estimate',markers,red)
 legs={}
@@ -76,11 +80,15 @@ for name,track in legs.items():
 scene.frame_set(frame(frames[len(frames)//5]['t']))
 multi=data['side'] in ('loop','multi','adaptive')
 target=Vector((10.7,2.6,4.) if multi else (2,6.5,4.3))
-if data.get('automatic') or data['side'] in ('loop','adaptive'):
+if data.get('automatic') or data['side'] in ('loop','adaptive','blind'):
     coords=[Vector(row['p']) for row in frames]
     target=Vector(tuple((min(q[i] for q in coords)+max(q[i] for q in coords))/2 for i in range(3)))
 bpy.ops.object.camera_add(location=(-19,36,26) if multi else (-18,-.5,9))
-cam=bpy.context.object;cam.rotation_euler=(target-cam.location).to_track_quat('-Z','Y').to_euler()
+cam=bpy.context.object
+if data['side']=='blind':
+    span=max(max(q[i] for q in coords)-min(q[i] for q in coords) for i in range(2))
+    cam.location=target+Vector((-1.12,-1.72,1.48))*span
+cam.rotation_euler=(target-cam.location).to_track_quat('-Z','Y').to_euler()
 cam.data.lens=40 if multi else 41;scene.camera=cam
 scene.view_settings.view_transform='Standard'
 scene.world=bpy.data.worlds.new('Background');scene.world.color=(.009,.018,.035)

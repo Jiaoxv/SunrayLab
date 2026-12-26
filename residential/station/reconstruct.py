@@ -41,6 +41,12 @@ class Incremental:
             meta=dict(t=t,p=p.round(4).tolist(),q=R.as_quat().round(6).tolist(),
                     matches=int(f['matches']),dt=round(1000*abs(lag)),revisits=int(f['revisit']),
                     lidar=len(scan),wall=wall,velocity=speed.round(4).tolist(),leg=side if transform is not None else 'local')
+        # Read-only VLA estimates in the original local coordinate system.
+        if transform is None and Path(__file__).with_name('vla_weights.npz').is_file():
+            from vla_policy import COMMANDS,encode,predict
+            u=encode(rgb,depth,speed,R.as_quat())
+            if u is not None:
+                meta['vla']=dict(zip(COMMANDS,predict(u).astype(float).round(5).tolist()))
         if self.history and t<=self.history[-1]['t']:raise ValueError('out-of-order sensor frame')
         if self.grid is None:
             self.grid=pixels(*depth.shape);self.tri=grid_indices(*depth.shape)

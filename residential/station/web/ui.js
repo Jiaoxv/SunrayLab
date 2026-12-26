@@ -1,5 +1,6 @@
 'use strict';
 const T=THREE,V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),api=Vue;
+let residence;
 const frames=[],scene=new T.Scene(),camera=new T.PerspectiveCamera(44,1,.025,200);
 camera.up.set(0,0,1);
 let renderer,container,az=-2.77,el=.28,radius=19,center=V(1.6,6.5,4.2),dirty=true,follow=true,animationTime=0,lastTime=0;
@@ -7,6 +8,19 @@ let xyz=new Float32Array(0),rgb=new Float32Array(0),source=new Uint8Array(0),fac
 let cloud,mesh,lidar,path,robot,gauge;
 const objects=new T.Group(),alerts=new T.Group(),route=new T.Group(),ruler=new T.Group();
 scene.add(objects,alerts,route,ruler);
+const arrows=new T.Group();scene.add(arrows)
+function showVLA(vm){
+ clear(arrows);dirty=true
+ if(vm.panel!==4||!vm.vecV||!vm.frame.p)return
+ for(let [delta,color] of [[vm.refV?.y,0xffb147],[vm.vecV,0x58fbdf]]){
+  if(!delta)continue
+  let direction=V(...delta),length=direction.length()
+  if(length<.005)continue
+  let arrow=new T.ArrowHelper(direction.normalize(),V(...vm.frame.p),length,color,Math.min(length*.4,.13),.065)
+  for(const part of arrow.children){part.material.depthTest=false;part.renderOrder=50}
+  arrows.add(arrow)
+ }
+}
 function grow(arr,n){
  if(arr.length>=n)return arr;
  const next=new arr.constructor(Math.max(n,arr.length*2,65536));next.set(arr);return next
@@ -150,7 +164,7 @@ async function connect(vm){
   for(let i=0;i<a.byteLength;){
    let n=new DataView(a,i,4).getUint32(0,true);i+=4;append(a.slice(i,i+n));i+=n
   }
-  deliver(vm);vm.reset();return
+  deliver(vm);vm.reset();if(vm.meta.vlaRef){vm.panel=4;vm.vlaJump('沿管巡检')}return
  }
  let ws=new WebSocket('ws://'+location.host+'/frames'),pending=false;
  ws.binaryType='arraybuffer';
@@ -189,14 +203,38 @@ function saveFrame(kind,f){
  download('Survey-'+f.i+'.glb',[new Uint32Array([0x46546c67,2,28+s.length+bl,s.length,0x4e4f534a]),s,new Uint32Array([bl,0x004e4942]),pos,rgb.subarray(0,n*3),idx])
 }
 api.createApp({
- data:()=>({meta:{},offline:!!window.archive,idx:0,count:0,frame:{},segments:[],hits:[],visible:[true,true,true,false],layers:['航迹','管段','异常点','雷达'],mode:0,playing:false,speed:4,error:'',message:'',measuring:false}),
+ data:()=>({modes:window.reference?['彩色网格','融合点云','管线','纹理参考']:['彩色网格','融合点云','管线'],canClassify:location.protocol==='http:',vlaCmd:'',panel:0,lab:window.lab||null,prediction:'',meta:{},offline:!!window.archive,idx:0,count:0,frame:{},segments:[],hits:[],visible:[true,true,true,false],layers:['航迹','管段','异常点','雷达'],mode:0,playing:false,speed:4,error:'',message:'',measuring:false}),
+ watch:{panel(){showVLA(this)},vlaCmd(){showVLA(this)}},
  computed:{
-  status(){return this.error?'连接异常':this.meta.complete&&!this.meta.success?'任务中止 · 回放':this.offline?'离线回放':this.meta.complete?'任务已结束':'实时接收'},
-  side(){let s=this.meta.side||'local';return {name:({west:'西墙立管巡检',east:'东墙立管巡检',north:'北侧连接管巡检',adaptive:'分层巡检与异常回访',loop:'单架次连续巡检',multi:'居民楼联合建图'})[s]||'局部三维建图',en:s.toUpperCase()}},
+  refV(){return this.meta.vlaRef?.[this.idx]},
+  vecV(){return this.frame.vla?.[this.vlaCmd||this.refV?.cmd]},
+  heading(){let [x,y,z,w]=this.frame.q||[0,0,0,1];return (Math.round(90-Math.atan2(2*(w*z+x*y),1-2*(y*y+z*z))*180/Math.PI)+360)%360},
+  scans(){return (this.meta.scans||[]).filter(x=>x.t<=this.frame.t)},
+  level(){let a=this.meta.signal||[],i=a.length-1;while(i>=0&&a[i][0]>this.frame.t)i--;return a[i]?.[1]||0},
+  maxTime(){return this.meta.signal?.at(-1)?.[0]||1},
+  plot(){let a=this.meta.signal||[],max=Math.max(.04,...a.map(p=>p[1]));return a.map(([t,v])=>[300*t/this.maxTime,63-59*v/max].join(',')).join(' ')},
+  status(){return this.error?'连接异常':this.meta.complete&&!this.meta.success?(this.meta.side==='blind'?'未通过验收 · 回放':'任务中止 · 回放'):this.offline?'离线回放':this.meta.complete?'任务已结束':'实时接收'},
+  side(){let s=this.meta.side||'local';return {name:({blind:'未知管网闭环搜索',west:'西墙立管巡检',east:'东墙立管巡检',north:'北侧连接管巡检',adaptive:'分层巡检与异常回访',loop:'单架次连续巡检',multi:'居民楼联合建图'})[s]||'局部三维建图',en:s.toUpperCase()}},
   vertical(){return this.segments.filter(g=>g.axis==='z').length},
   duration(){return this.count?frames[this.count-1].t:0}
  },
  methods:{
+  vlaJump(cmd){
+    const ids=Object.keys(this.meta.vlaRef).filter(i=>this.meta.vlaRef[i].cmd===cmd);
+    if(!ids.length)return;
+    this.vlaCmd='';this.seek({target:{value:ids[Math.floor(ids.length*.5)]}});
+    this.focus(this.frame.p);radius=8;el=.48;az=1.04;position()
+  },
+  async classify(e){
+   try{
+    const file=e.target.files[0];if(!file)return;
+    const im=await createImageBitmap(file),ctx=this.$refs.sample.getContext('2d');
+    ctx.drawImage(im,0,0,80,48);im.close();
+    const body=new Uint8Array(ctx.getImageData(0,0,80,48).data.filter((v,i)=>i%4!==3));
+    const res=await fetch('/component',{method:'POST',body});if(!res.ok)throw Error();
+    this.prediction='实验预测　'+(await res.json()).label;
+   }catch{this.prediction='无法试算，请检查图片及本机服务'}
+  },
   fmt(x){return x==null?'—':x.toLocaleString('en-US')},num(x){return x==null?'—':x.toFixed(2)},
   clock(v){let t=Math.max(0,Math.round((v||0)-(frames[0]?.t||0)));return [Math.floor(t/60),t%60].map(k=>('0'+k).slice(-2)).join(':')},
   reset(k=0){
@@ -208,16 +246,30 @@ api.createApp({
     if(this.meta.automatic||['loop','adaptive'].includes(this.meta.side))center.set(14,9,4);else center.set(10.74,2.5,4);radius=Math.max(39,52*container.clientHeight/container.clientWidth);
     az=k===0?2.38:k===1?Math.PI:Math.PI/2;el=k===2?1.56:k===0?.55:.015
    }
+   if(this.meta.side==='blind'&&this.meta.bounds){
+    const [x,y,r]=this.meta.bounds;
+    center.set(x,y,2.3);radius=r*Math.max(1,1.3*container.clientHeight/container.clientWidth);
+    az=k===0?2.38:k===1?Math.PI:Math.PI/2;el=k===2?1.56:k===0?.68:.015
+   }
    position()
   },
   focus(p){center.set(...p);radius=4.5;el=.18;az=-2.85;position()},
-  setMode(k){this.mode=k;if(k===2)this.visible[1]=true;this.refresh()},
+  setMode(k){this.mode=k;if(k>=2)this.visible[1]=true;this.refresh()},
   measure(){this.measuring=!this.measuring;this.message=this.measuring?'请在模型表面选择两点':'';gauge=null;clear(ruler);dirty=true},
   refresh(){
    if(!this.count)return;
-   const f=frames[this.idx];this.frame=f;
+   const f=frames[this.idx];this.frame=f;showVLA(this);
    mesh.geometry.setDrawRange(0,f.faces*3);cloud.geometry.setDrawRange(0,f.count);lidar.geometry.setDrawRange(0,f.nl);
    mesh.visible=this.mode===0;cloud.visible=this.mode===1;lidar.visible=this.visible[3]&&this.mode!==1;
+   if(window.reference&&!residence){
+    const g=window.reference,geo=new T.BufferGeometry();
+    geo.setAttribute('position',new T.Float32BufferAttribute(g.xyz,3));
+    geo.setAttribute('uv',new T.Float32BufferAttribute(g.uv,2));geo.setIndex(g.indices);
+    const map=new T.TextureLoader().load(g.image,()=>dirty=true);
+    map.flipY=false;map.colorSpace=T.SRGBColorSpace;map.wrapS=map.wrapT=T.RepeatWrapping;
+    residence=new T.Mesh(geo,new T.MeshBasicMaterial({map,side:T.DoubleSide}));scene.add(residence)
+   }
+   if(residence)residence.visible=this.mode===3;
    robot.visible=true;robot.position.set(...f.p);robot.quaternion.set(...f.q);
    path.geometry.setDrawRange(0,2*(this.idx+1));route.visible=this.visible[0];
    clear(objects);clear(alerts);
@@ -234,6 +286,7 @@ api.createApp({
    }
    objects.visible=this.visible[1];alerts.visible=this.visible[2];dirty=true
   },
+  plotJump(e){const b=e.currentTarget.getBoundingClientRect();this.jump((e.clientX-b.left)*this.maxTime/b.width)},
   jump(t){
    if(!this.count)return;
    const i=frames.findIndex(f=>f.t>=t);
@@ -244,5 +297,5 @@ api.createApp({
   end(){follow=true;this.idx=Math.max(0,this.count-1);this.playing=false;this.refresh()},
   exportMap(k){if(this.count)saveFrame(k,this.frame)}
  },
- mounted(){try{initialize(this);connect(this).catch(e=>{this.error='加载失败 · '+e.message;console.error(e)})}catch(e){this.error=e.message}}
+ mounted(){if(!this.offline)fetch('/defect.json').then(r=>r.json()).then(d=>this.lab=d).catch(()=>{});try{initialize(this);connect(this).catch(e=>{this.error='加载失败 · '+e.message;console.error(e)})}catch(e){this.error=e.message}}
 }).mount('#app');

@@ -34,7 +34,7 @@ class LoopMapper:
                 if abs(a)<.018:self.bias+=.20*np.clip(a-self.bias,-.012,.012)
                 else:self.bias*=.92
                 self.latest_wall=t;self.wall=plane[2]
-        R=Rotation.from_euler('z',self.bias)*R
+        if not os.getenv('BLIND_SEARCH'):R=Rotation.from_euler('z',self.bias)*R
         rays=R.apply(scan);cloud=R.apply(optical)+v*delay
         q=np.vstack((rays,cloud[::6]))
         q=voxel(q[(q[:,2]+guess[2]>.22)&(np.linalg.norm(q,axis=1)<9)],.075)

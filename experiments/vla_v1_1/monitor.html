@@ -1,0 +1,28 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>低空智联 · VLA 旁路观测</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#091727;color:#e8f2fc;font:16px/1.65 "Microsoft YaHei",sans-serif}main{width:min(1060px,94%);margin:5vh auto}header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header{border-bottom:1px solid #294157;padding-bottom:15px}small,footer{color:#98aec3}h1{font-size:30px;margin:24px 0 4px}h2{font-size:17px;margin:0 0 16px}section{padding:22px;background:#11263b;border:1px solid #243f57;border-radius:14px;margin-top:16px;flex:1;min-width:240px}b,#mode{color:#56dfcb}strong{display:block;font:600 29px/1.6 Consolas,monospace}#track{background:#284058;height:4px;margin-top:18px}#progress{height:100%;background:#56dfcb}#axes{margin:20px 0}.axis{display:grid;grid-template-columns:30px 1fr 80px;align-items:center;margin:14px 0;font:15px Consolas}.axis div{position:relative;background:#20384f;height:13px;border-radius:4px}.axis i{position:absolute;height:100%;border-radius:3px}.axis div:after{content:'';position:absolute;left:50%;height:100%;border-left:1px solid #869aad}.axis span{text-align:right}footer{margin-top:18px;font-size:14px}button{background:#18354f;border:1px solid #45637c;color:white;padding:8px 16px;border-radius:7px;cursor:pointer}#warn{color:#ffc278}canvas{width:100%;height:140px}#state{color:#b6cbe0}
+</style><main><header><b>低空智联　/　VLA 1.1</b><span id="mode">正在连接</span><button id="freeze">冻结显示</button></header>
+<h1>未来一秒位移预测</h1><small id="state"></small><div id="track"><div id="progress"></div></div>
+<div class="row"><section><small>已评分 / 收到的关键帧</small><strong id="count">—</strong></section><section><small>平均三维误差 · cm</small><strong id="mean">—</strong></section><section><small>编码和推理 P95 · ms</small><strong id="ms">—</strong></section></div>
+<div class="row"><section><h2 id="label">等待完整观测</h2><small>局部坐标 · Z 向上 · 单位 cm</small><div id="axes"></div><small id="stamp"></small></section><section><h2>已评分帧的三维误差 · cm</h2><canvas width="840" height="280"></canvas><small id="last"></small></section></div>
+<section><h2>时序检查</h2><span id="warn"></span></section><footer>只读旁路　·　基于到达记录推理，位置记录覆盖一秒后评分。仿真数据仅用于实验，无飞控输出。</footer></main>
+<script>
+const $=id=>document.getElementById(id),fmt=x=>x==null?'—':x.toFixed(2),names={wrong_frame:'坐标系异常',invalid_stamp:'时间戳异常',out_of_order:'乱序',waiting_inputs:'等待同步',ahead_of_pose:'观测超前',sensor_skew:'通道不同步',camera_format:'图像格式异常',queue_overflow:'队列溢出',no_command:'无阶段',future_depth:'深度超前',stale_command:'阶段过期',position_gap:'轨迹间隔过大',bad_input:'观测无效',invalid_time:'时间异常',late_frame:'迟到',stale_depth:'深度过期',invalid_pose:'位姿无效',malformed:'帧格式异常',unreadable:'读取失败',unmapped:'未知阶段',bad_position:'位置异常'};
+let frozen=false,history=[],prev=-1;
+$('freeze').onclick=()=>{frozen=!frozen;$('freeze').textContent=frozen?'恢复显示':'冻结显示'};
+async function refresh(){try{let s=await (await fetch('/state')).json();if(frozen)return;
+$('mode').textContent=s.source+(s.done?' · 已结束':'');$('state').textContent=s.error||('输入 '+s.received+' 帧　·　待评分 '+s.pending+' 帧　·　'+(s.done?'本次数据流结束':'等待后续位置记录'));
+$('count').textContent=s.scored+' / '+s.received;$('mean').textContent=fmt(s.mean_cm);$('ms').textContent=fmt(s.p95_ms);
+$('progress').style.width=(s.source.startsWith('历史记录')?100*s.received/567:100*s.scored/Math.max(1,s.received))+'%';
+let r=s.previous;
+if(r){$('label').textContent='最近评分 · '+r.cmd+'　'+fmt(r.t)+' s';$('stamp').textContent='深度滞后 '+fmt(r.depth_lag_ms)+' ms　·　评分时刻 '+fmt(r.score_t)+' s';
+$('axes').innerHTML=r.pred.map((a,i)=>{let w=Math.min(50,Math.abs(a)*50);return '<div class="axis">'+'XYZ'[i]+'<div><i style="background:#56dfcb;width:'+w+'%;left:'+(a<0?50-w:50)+'%"></i></div><span>'+fmt(a*100)+'</span></div>'}).join('');
+$('last').textContent='最近误差 '+fmt(r.error_cm)+' cm　·　按页面刷新时刻采样';
+if(prev!==r.t){history.push(r.error_cm);history=history.slice(-110);prev=r.t}
+let c=document.querySelector('canvas').getContext('2d'),top=Math.max(10,Math.ceil(Math.max(...history)));
+c.clearRect(0,0,840,280);c.font='22px sans-serif';c.fillStyle='#aec4d8';c.fillText(top,0,24);c.fillText('0',0,265);c.strokeStyle='#35526b';c.lineWidth=2;
+for(let y of [20,140,260]){c.beginPath();c.moveTo(50,y);c.lineTo(836,y);c.stroke()}
+c.strokeStyle='#ffc278';c.lineWidth=4;c.beginPath();history.forEach((v,i)=>c.lineTo(50+i*780/Math.max(1,history.length-1),260-240*v/top));c.stroke()}
+$('warn').textContent=Object.entries(s.skips).map(([k,n])=>(names[k]||k)+' '+n).join('　·　')||'暂无异常'
+}catch(e){$('mode').textContent='本地数据流已断开'}finally{setTimeout(refresh,160)}}refresh()
+</script></html>

@@ -1,0 +1,76 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>三维示踪 · 自主复检</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1380px;background:#071525;color:#e4f2f7;font:15px/1.7 "Microsoft YaHei",sans-serif;padding:26px 4%}
+h1{font-size:27px;margin:3px 0 14px}small{color:#8eb2cb;letter-spacing:1px}header,nav,.bar{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+a,button{background:#183550;color:#d9f7ff;text-decoration:none;padding:7px 15px;border-radius:6px;font:inherit;border:1px solid #31506a;cursor:pointer}
+button:hover,a:hover{background:#10635e}section{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px}
+article,aside,footer{background:#10263c;border:1px solid #203d54;border-radius:13px;overflow:hidden}
+#view{height:438px;touch-action:none;cursor:grab}canvas{display:block;width:100%}
+aside,footer{padding:20px}.bar{padding:12px 16px;color:#b4cadb;font-size:13px}h2{margin:0 0 10px;font-size:18px}
+b{font-size:30px;color:#62e6ce}dl{margin:12px 0}dt{float:left;color:#aac1d4}dd{text-align:right;margin:0 0 8px;border-bottom:1px solid #294156;padding-bottom:5px}
+p{font-size:13px;color:#abc2d6;margin:10px 0}footer{margin-top:16px}input{width:100%;accent-color:#5bddc3}#trace{height:97px}label input{width:auto}
+@media(max-width:900px){section{display:block}aside{margin-top:15px}#view{height:340px}}
+</style>
+<header><div><small>SUNRAY 150　/　PX4 SITL　·　飞后分析</small><h1>三维气体示踪与自主复检</h1></div><nav><a href="Station.html">三维重建</a><a href="Flight.html">航迹验收</a><a href="verification.json">原始指标</a></nav></header>
+<section><article><div class="bar"><span style="color:#ffb958">━ 观测管网</span><span style="color:#62e6ce">━ 融合航迹</span><span style="color:#ff7698">● 设定源</span><span>◎ 估计源</span><label><input id="gas" checked type="checkbox">显示示踪场</label></div>
+<div id="view"></div><div class="bar"><span>拖动旋转 · 滚轮缩放　建筑用流场边界框表示</span><button id="zoom">查看复检区域</button></div></article>
+<aside><small>三维定位误差</small><br><b id="error"></b><dl id="metrics"></dl><p>图中示踪场和设定源仅供飞后核验。复检期间，巡检算法只接收虚拟仪器读数、融合位姿及相机观测。</p><p>采用三维势流与稳态被动示踪输运，未模拟真实燃气浓度、湍流和旋翼下洗。结果不能用于现场安全判定。</p></aside></section>
+<footer><nav><h2>虚拟传感器　<span id="val"></span></h2><div><button id="play">播放</button> <button id="trigger">异常触发</button> <button id="fix">定位完成</button></div></nav>
+<canvas id="trace"></canvas><input id="time" type="range" min="0" value="0" aria-label="回放时间"><small>横轴为仿真时间，纵轴为无量纲信号。阴影区间为异常触发至输出估计的过程。</small></footer>
+<script>/*LIB*/</script><script>
+const data=/*DATA*/,D=id=>document.getElementById(id),m=data.metrics,r=data.run,rows=data.series,L=rows.length,T=THREE,V=(...p)=>new T.Vector3(...p),fmt=x=>x==null?'未确认':x.toFixed(3)+' m';
+D('error').textContent=fmt(m.error);
+D('metrics').innerHTML=Object.entries({'低空峰值投影误差':fmt(m.peak_error),'复检用时':m.confirmed?(m.confirmed-m.trigger).toFixed(1)+' s':'—','传感器采样':m.samples+' 次','网格间距':m.spacing+' m','质量平衡残差':m.mass_error.toExponential(1),'返航水平误差':fmt(r.home),'全程验收':m.passed?'通过':'未通过'}).map(([k,v])=>'<dt>'+k+'</dt><dd>'+v+'</dd>').join('');
+const view=D('view'),scene=new T.Scene(),cam=new T.PerspectiveCamera(42,1,.03,200),gl=new T.WebGLRenderer({antialias:true,alpha:true});
+view.appendChild(gl.domElement);cam.up.set(0,0,1);
+const lo=V(...data.box[0]),hi=V(...data.box[1]),center=lo.clone().lerp(hi,.5),size=hi.clone().sub(lo);
+const cube=new T.BoxGeometry(...size.toArray()),outline=new T.LineSegments(new T.EdgesGeometry(cube),new T.LineBasicMaterial({color:0x547597}));
+outline.position.copy(center);scene.add(outline);
+function line(a,b,color,rad){
+ let v=b.clone().sub(a),obj=new T.Mesh(new T.CylinderGeometry(rad,rad,v.length(),10),new T.MeshBasicMaterial({color}));
+ obj.position.copy(a).lerp(b,.5);obj.quaternion.setFromUnitVectors(V(0,1,0),v.normalize());scene.add(obj)
+}
+data.segments.forEach(s=>line(V(...s.a),V(...s.b),0xffb958,.052));
+let fog=new T.Group();scene.add(fog);
+for(let k=0;k<5;k++){
+ let p=data.field.filter(a=>Math.min(4,Math.floor(Math.log(a[3]/.002)/1.05))===k).map(a=>V(...a));
+ fog.add(new T.Points(new T.BufferGeometry().setFromPoints(p),new T.PointsMaterial({color:[0x369bee,0x57d7fa,0x63ecdc,0xffad47,0xff6633][k],size:.24+.07*k,transparent:true,opacity:.11+.08*k,depthWrite:false})))
+}
+const path=new T.Line(new T.BufferGeometry().setFromPoints(rows.map(a=>V(...a.slice(1,4)))),new T.LineBasicMaterial({color:0x62e6ce}));scene.add(path);
+function ball(p,r,c,wireframe=false){
+ let o=new T.Mesh(new T.SphereGeometry(r,16,12),new T.MeshBasicMaterial({color:c,wireframe}));o.position.set(...p);scene.add(o);return o
+}
+const robot=ball([0,0,0],.19,0x64fcef),source=ball(m.true_source,.145,0xff547e),estimate=m.estimate?ball(m.estimate,.22,0xffffff,true):null;
+let focus=center.clone(),az=1.2,el=.46,dist=31,close=false,drag;
+function draw(){
+ cam.position.copy(focus).add(V(Math.cos(az)*Math.cos(el),Math.sin(az)*Math.cos(el),Math.sin(el)).multiplyScalar(dist));cam.lookAt(focus);gl.render(scene,cam)
+}
+view.onpointerdown=e=>{view.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY]};
+view.onpointermove=e=>{if(drag){az-=(e.clientX-drag[0])*.009;el=Math.max(-1.45,Math.min(1.45,el+(e.clientY-drag[1])*.009));drag=[e.clientX,e.clientY];draw()}};
+view.onpointerup=view.onpointercancel=()=>drag=null;
+view.onwheel=e=>{e.preventDefault();dist=Math.max(2,Math.min(70,dist*Math.exp(.001*e.deltaY)));draw()};
+D('gas').onchange=e=>{fog.visible=e.target.checked;draw()};
+D('zoom').onclick=()=>{close=!close;focus=close?V(...m.true_source):center.clone();dist=close?9:31;D('zoom').textContent=close?'全景':'查看复检区域';draw()};
+const slider=D('time'),trace=D('trace'),ctx=trace.getContext('2d'),max=Math.max(...rows.map(a=>a[4])),t0=rows[0][0],t1=rows.at(-1)[0];
+slider.max=L-1;slider.value=L-1;
+function render(){
+ let i=+slider.value,[t,x,y,z,v]=rows[i],w=trace.width,h=trace.height,X=a=>w*(a-t0)/(t1-t0);
+ robot.position.set(x,y,z);path.geometry.setDrawRange(0,i+1);if(estimate)estimate.visible=t>=m.confirmed;draw();
+ ctx.clearRect(0,0,w,h);ctx.fillStyle='#285271';if(m.confirmed)ctx.fillRect(X(m.trigger),0,X(m.confirmed)-X(m.trigger),h);
+ ctx.strokeStyle='#5addcb';ctx.lineWidth=2;ctx.beginPath();rows.forEach(a=>ctx.lineTo(X(a[0]),h-4-(h-10)*a[4]/max));ctx.stroke();
+ ctx.fillStyle='#ffc379';ctx.fillRect(Math.min(w-2,X(t)),0,2,h);
+ D('val').textContent=t.toFixed(1)+' s　/　'+v.toFixed(4)+'　/　高度 '+z.toFixed(2)+' m';
+}
+function resize(){
+ const w=view.clientWidth,h=view.clientHeight;gl.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix();trace.width=trace.clientWidth;trace.height=97;render()
+}
+let play=null;
+function toggle(){if(play){clearInterval(play);play=null;D('play').textContent='播放'}else{
+ if(+slider.value>=L-1)slider.value=0;
+ play=setInterval(()=>{slider.value=+slider.value+3;render();if(+slider.value>=L-1)toggle()},60);D('play').textContent='暂停'}}
+D('play').onclick=toggle;slider.oninput=render;
+for(let [k,t] of [['trigger',m.trigger],['fix',m.confirmed]]){
+ D(k).disabled=!t;D(k).onclick=()=>{if(play)toggle();slider.value=rows.findIndex(a=>a[0]>=t);render()}
+}
+window.onresize=resize;resize();
+</script></html>

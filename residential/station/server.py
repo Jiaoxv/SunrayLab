@@ -35,6 +35,8 @@ class Feed:
                 success=finished and (self.folder/'exit.txt').read_text().strip()=='0')
             if (self.folder/'alerts.json').exists() or (self.folder/'mission.json').exists():
                 self.details.update(side='adaptive',gases=get_json(self.folder/'alerts.json',[]),segments=[])
+            from station_stream import update
+            update(self.details,self.folder)
             self.last=finished
         return finished
     def run(self):
@@ -97,6 +99,8 @@ def app_for(feed):
                     await sock.close();return
                 await asyncio.sleep(.14)
         except (WebSocketDisconnect,RuntimeError,ConnectionError):return
+    from defect_service import attach
+    attach(app)
     app.mount('/',StaticFiles(directory=WEB,html=True))
     return app
 

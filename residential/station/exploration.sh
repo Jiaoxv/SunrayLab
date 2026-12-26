@@ -50,7 +50,14 @@ fi
 python3 mount.py
 side=west
 case " $* " in *" north "*) side=north;; *" east "*) side=east;; esac
-python3 pad.py "$side" "$out"
+if [[ "$1" == blind ]];then
+ cp "$base/house_sizes.json" "$base/$2.stl" .
+ python3 blind_world.py "$2" "$3" "$out"
+ export BLIND_SEARCH=1
+ set -- blind cloud
+else
+ python3 pad.py "$side" "$out"
+fi
 mkdir -p sensor/livox_mid360
 cp -r "$MODEL_ROOT/sensor_models/livox_mid360/." sensor/livox_mid360/
 sed -i 's/0 0 0.1 0 0 0<\/pose>/0 0 0.1 0 1.047197551197 0<\/pose>/' sensor/livox_mid360/livox_mid360.sdf
@@ -98,6 +105,7 @@ if ! test -x "$ws/devel/lib/pipe_detection2/pipe_cylinder_node";then
 fi
 export ROS_PACKAGE_PATH="$ws/src:$ROS_PACKAGE_PATH" CMAKE_PREFIX_PATH="$ws/devel:$CMAKE_PREFIX_PATH"
 launch reference python3 truth.py
+if [[ -n "${VOLUME_TRIAL:-}" && "$1" == blind ]];then launch instrument "$py" -u volume_sensor.py;fi
 if [[ " $* " == *" crossing "* ]];then launch fixture python3 -u crossing.py;fi
 
 launch detector roslaunch "$run/wall.launch" track_csv:="$out/tracks.csv"

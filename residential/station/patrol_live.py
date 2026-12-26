@@ -29,6 +29,12 @@ subs=[sub('L','/uav1/livox/lidar',PointCloud2),sub('D','/facade/depth',Image),
       sub('C','/facade/image_raw',Image)]
 from patrol_slam import LoopMapper
 mapper=LoopMapper()
+poor_since=None
+from wall_yaw import estimate
+from slam import pixels,EXTRINSIC,Rotation
+heading_bias=0.
+from upright_lock import Uprights
+anchors=Uprights() if os.getenv('BLIND_SEARCH') else None
 clearance=pub('/district/nearby',PointCloud2)
 latest=None
 def publish(_):
@@ -79,10 +85,37 @@ while not rospy.is_shutdown():
     raw=np.array(list(read_points(m,field_names=('x','y','z'),skip_nans=True))).reshape(-1,3)
     r2=(raw*raw).sum(1);scan=laser(raw[(r2>.16)&(r2<169)])
     if len(scan)<200:continue
+    measured=imu
+    if anchors:
+        if 'C' in s and abs(s['C'][0]-td)<.055 and mapper.p[2]>1.55:
+            c=s['C'][1]
+            if c.encoding.lower() in ('rgb8','bgr8'):
+                rgb=np.frombuffer(c.data,np.uint8).reshape(c.height,c.width,3)[::2,::2]
+                if c.encoding.lower()=='bgr8':rgb=rgb[:,:,::-1]
+                r,g,b=rgb.astype(float).transpose(2,0,1)
+                ok=(r>60)&(r>1.42*g)&(g>2*b)&(g>18)&(depth>.25)&(depth<8)
+                if ok.sum()>=45:
+                    optical=pixels(*depth.shape)[ok]*depth[ok,None]+EXTRINSIC
+                    heading_bias=estimate(Rotation.from_quat(imu).apply(optical),heading_bias)
+        imu=(Rotation.from_euler('z',heading_bias)*Rotation.from_quat(imu)).as_quat()
     out=mapper.step(t,scan,depth,imu,speed,td-t)
     if out is None:continue
     p,R,rays,cloud,valid=out
+    if anchors and 'C' in s and abs(s['C'][0]-td)<.07 and p[2]>1.8:
+        c=s['C'][1]
+        if c.encoding.lower() in ('rgb8','bgr8'):
+            rgb=np.frombuffer(c.data,np.uint8).reshape(c.height,c.width,3)[::2,::2]
+            if c.encoding.lower()=='bgr8':rgb=rgb[:,:,::-1]
+            r,g,b=rgb[valid].astype(float).T
+            q=cloud[(r>60)&(r>1.42*g)&(g>2*b)&(g>18)]
+            corr=anchors.update(t,p,R,q)
+            p+=corr
+            mapper.p+=corr
     if not np.isfinite(p).all():raise RuntimeError('invalid pose')
+    if anchors and p[2]>.8 and mapper.conf<80:
+        if poor_since is None:poor_since=t
+        if t-poor_since>.3:continue
+    else:poor_since=None
     if t-mapper.last_floor>.42:continue
     latest=(t,p,R.as_quat(),twist)
     nearby=np.vstack((rays,cloud[::3]))
@@ -110,7 +143,7 @@ while not rospy.is_shutdown():
                 rgb=np.frombuffer(c.data,np.uint8).reshape(c.height,c.width,3)[::2,::2]
                 if c.encoding.lower()=='bgr8':rgb=rgb[:,:,::-1]
         if not frames.full():
-            frames.put(dict(t=t,td=td,scan=scan.astype('f4'),depth=depth,rgb=rgb,imu=imu,velocity=speed,
+            frames.put(dict(t=t,td=td,scan=scan.astype('f4'),depth=depth,rgb=rgb,imu=imu,raw_imu=measured,heading_bias=heading_bias,velocity=speed,
                 p=p,rotation=R.as_quat(),wall=mapper.wall,matches=mapper.conf,revisit=mapper.loop_count))
             print(round(t,2),p.round(3),mapper.conf,len(rgb),round(mapper.wall,3),flush=True)
             anchor=p;lastsave=t

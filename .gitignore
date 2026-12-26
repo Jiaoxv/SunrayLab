@@ -14,3 +14,23 @@ logs/
 *.blend
 *.glb
 *.zip
+
+# Public source snapshot exclusions
+**/logs/
+**/results/
+**/cache/
+**/features/
+**/data/raw/
+**/data/processed/
+**/data/missions/
+**/screenshots*/
+*.sqlite3*
+*.pcd
+*.ply
+*.bag
+*.npz
+*.pt
+*.pth
+*.onnx
+*.zip
+*.7z

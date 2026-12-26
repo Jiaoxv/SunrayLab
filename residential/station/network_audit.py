@@ -7,6 +7,8 @@ from scipy.spatial.transform import Rotation,Slerp
 from slam import EXTRINSIC,pixels
 
 def group(name):
+    if name.startswith("main"):return "Header"
+    if name.startswith("rise"):return "Rise"
     for tag in ('Rise','Tap','Header','Feed','north'):
         if tag in name:return tag
     raise ValueError(name)
@@ -47,9 +49,9 @@ class Coverage:
             groups[tag]=dict(length=length,observed=seen,ratio=seen/length)
         return dict(groups=groups,edges=rows)
 
-def audit(folder):
+def audit(folder,layout=None):
     if (folder/'exit.txt').read_text().strip()!='0':raise ValueError('no completed simulation')
-    layout=json.loads(Path(__file__).resolve().parents[1].joinpath('layout.json').read_text())
+    if layout is None:layout=json.loads(Path(__file__).resolve().parents[1].joinpath('layout.json').read_text())
     pad=json.loads((folder/'pad.json').read_text())
     ref=np.loadtxt(folder/'reference.csv',delimiter=',',skiprows=1)
     r=Slerp(ref[:,0],Rotation.from_quat(ref[:,4:8]))

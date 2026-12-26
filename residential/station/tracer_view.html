@@ -1,0 +1,28 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>二维示踪实验</title>
+<style>body{background:#0c1c2e;color:#ecf5fb;font:16px/1.8 "Microsoft Yahei",sans-serif;margin:25px auto;max-width:1040px;padding:0 20px}
+h1{font-size:26px}p{color:#b2c9dd}section{display:flex;gap:26px}article{flex:1}canvas{width:64%;align-self:start}button{color:#eefaff;background:#193958;border:none;padding:10px 18px;border-radius:8px;cursor:pointer;font-size:16px}button.on{background:#087976}b{font-size:25px;color:#6ee7ce}small{color:#92afc8} @media(max-width:700px){section{display:block}canvas{width:100%}}</style>
+<small>SUNRAY　/　飞后数值实验　·　无量纲</small><h1>绕楼风场与单源定位</h1>
+<nav></nav><label><input type="checkbox" id="repeat"> 切换到第二次观测的风场</label><p>青色至黄色表示模拟信号增强　┄ 仿真航迹　<span style="color:#ff896b">● 设定源</span>　<span style="color:#87f8ff">◎ 单次反演</span>　<span style="color:#fff18c">◇ 联合反演</span></p>
+<section><canvas width="720" height="660"></canvas><article></article></section>
+<script>
+let d=/*TRACER*/,canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d');
+const repeat=document.getElementById('repeat');let current=0;
+repeat.onchange=()=>view(current);
+function view(i){
+ current=i;
+ document.querySelectorAll('button').forEach((b,j)=>b.className=j===i?'on':'');
+ const r=d.runs[i],n=r.field[0].length,m=r.field.length,s=Math.min(710/n,650/m);
+ const X=a=>360+(a-n/2)*s,Y=b=>330-(b-m/2)*s,P=p=>[X((p[0]-r.origin[0])/r.step),Y((p[1]-r.origin[1])/r.step)];
+ ctx.clearRect(0,0,720,660);
+ (repeat.checked?r.field2:r.field).forEach((a,j)=>a.forEach((v,k)=>{let f=Math.min(1,Math.log1p(v*180)/5);
+ ctx.fillStyle='rgb('+(14+235*f*f)+','+(40+180*f)+','+(62+95*Math.sin(f*3))+')';ctx.fillRect(X(k),Y(j+1),s+.7,s+.7)}));
+ ctx.strokeStyle='#b4c8da';ctx.lineWidth=1.6;ctx.beginPath();d.outline.forEach(p=>ctx.lineTo(...P(p)));ctx.closePath();ctx.stroke();
+ ctx.setLineDash([5,5]);ctx.strokeStyle='#ffffffaa';ctx.beginPath();d.path.forEach(p=>ctx.lineTo(...P(p)));ctx.stroke();ctx.setLineDash([]);
+ ctx.fillStyle='#ff896b';ctx.beginPath();ctx.arc(...P(r.source),7,0,7);ctx.fill();
+ if(r.prediction){ctx.strokeStyle='#87f8ff';ctx.lineWidth=3;ctx.beginPath();ctx.arc(...P(r.prediction),12,0,7);ctx.stroke()}
+ if(r.paired){ctx.strokeStyle='#fff18c';ctx.lineWidth=3;ctx.save();ctx.translate(...P(r.paired));ctx.rotate(Math.PI/4);ctx.strokeRect(-10,-10,20,20);ctx.restore()}
+ const err=v=>v==null?'未检出':v.toFixed(2)+' m',flag=v=>v?'误报':'无报警';
+ document.querySelector('article').innerHTML='单次 / 联合水平误差<br><b>'+err(r.error)+' / '+err(r.paired_error)+'</b><p>当前来流向量 ('+(repeat.checked?r.wind2:r.wind).join(', ')+')<br>无源对照 '+flag(r.false_positive)+' / '+flag(r.paired_false_positive)+'<br>首场质量平衡残差 '+r.mass_error.toExponential(1)+'</p><hr><p>二维势流与稳态有限体积输运。沿同一仿真航迹，在两种风向下合成读数，加入响应延迟和独立噪声，用融合航迹与识别的主管定位。联合结果使用两组观测。</p><small>第二组是数值重采样，并未再次飞行。未模拟高度、旋翼下洗、湍流或真实传感器标定。不能用于现场燃气判定。</small>'
+}
+d.runs.forEach((r,i)=>{let b=document.createElement('button');b.textContent=['西侧','北侧','东侧','南侧'][i];b.onclick=()=>view(i);document.querySelector('nav').appendChild(b)});view(0)
+</script></html>

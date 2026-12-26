@@ -1,0 +1,46 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>未知管网巡检 · 飞后验收</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f4f6;color:#193048;font:15px/1.65 "Microsoft Yahei",sans-serif}
+main{max-width:1220px;margin:auto;padding:28px}header,nav,.legend{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{justify-content:space-between}h1{font-size:28px;margin:5px 0 15px}small{color:#557285;letter-spacing:2px}
+button,a{font:inherit;color:inherit;cursor:pointer;text-decoration:none;padding:7px 12px;border:1px solid #cedbe2;background:white;border-radius:7px}
+button.active,a:hover{background:#173650;color:white}section{display:grid;grid-template-columns:1.85fr 1fr;gap:18px;margin:18px 0}
+article,aside{border-radius:14px;background:white;padding:22px}article{background:#10283c;color:#e5f4ff}
+svg{width:100%;height:auto}input{width:100%;accent-color:#39c4b9}h2{margin:0 0 14px;font-size:21px}dl{margin:0}dt{float:left;color:#526c7c}dd{text-align:right;margin:0 0 10px;font-weight:bold;border-bottom:1px solid #edf1f3;padding-bottom:7px}
+p,footer{color:#526c7c;font-size:14px}b{color:#087e73}.fail{color:#b94e23}.legend{font-size:13px;justify-content:space-between}
+@media(max-width:850px){section{display:block}main{padding:12px}aside{margin-top:12px}}
+</style>
+<main><header><div><small>SUNRAY 150　/　PX4 SITL　·　飞后验收</small><h1>未知管网巡检　航迹对照</h1></div><div id="summary"></div></header>
+<nav id="runs"></nav><section><article><div class="legend"><span style="color:#51e4cb">━ 融合定位</span><span style="color:#f7b75b">━ 仿真参考</span><span>┄ 主管真值</span><span>○ 识别转角</span><span>＋ 起点</span></div>
+<svg viewBox="0 0 700 445" id="plot"></svg><div class="legend"><label for="time">拖动查看飞行过程</label><span id="clock"></span></div><input type="range" id="time" min="0" max="1000" value="1000"></article>
+<aside><h2 id="title"></h2><dl id="stats"></dl><p id="note"></p><nav id="files"></nav></aside></section>
+<footer>每次仿真独立起飞。虚线主管和参考轨迹只用于飞后对照。验收要求一次闭环、四角一一匹配且最大误差小于 0.65 米、主管可见长度至少 95%、每侧至少 40 个与住宅网格相符的 25 厘米投影格、定位间隔小于 0.4 秒、单次降落上锁且返航误差小于 0.5 米。立管按顶端误差小于 0.5 米匹配，单独报告。可见长度按每 10 厘米至少三帧估计，不能证明完成泄漏检测。各次试验可能使用不同代码版本。</footer></main>
+<script>
+const data=/*RUNS*/,get=id=>document.getElementById(id),slider=get('time');
+let row;const fmt=n=>n==null?'—':n.toFixed(3)+' m';
+get('summary').textContent='共 '+data.length+' 次记录　·　'+data.filter(d=>d.passed).length+' 次通过';
+function show(i){
+ row=data[i];slider.value=1000;
+ Array.from(get('runs').children).forEach((b,j)=>b.className=j===i?'active':'');
+ get('title').innerHTML='住宅 '+row.asset.slice(-1)+'　种子 '+row.seed+'　<b class="'+(row.passed?'':'fail')+'">'+(row.passed?'通过':'未通过')+'</b>';
+ const err=row.corner_errors||[],cov=row.coverage?.Header?.ratio;
+ get('stats').innerHTML=Object.entries({'转角 / 闭环':(row.bends||0)+' / '+(row.joins||0),'最大转角误差':err.length?fmt(Math.max(...err)):'—','三维定位 RMSE':fmt(row.rmse),'返航水平误差':fmt(row.home),'最长定位间隔':row.max_gap?.toFixed(3)+' s','主管可见长度':cov==null?'—':(100*cov).toFixed(1)+'%','降落上锁':row.landed?'已确认':'未确认','墙面格数 · 西东南北':row.facade_cells?Object.values(row.facade_cells).join(' / '):'—','立管匹配 / 检出 / 设计':row.risers?[row.risers.matched,row.risers.detected,row.risers.expected].join(' / '):'—'}).map(([k,v])=>'<dt>'+k+'</dt><dd>'+v+'</dd>').join('');
+ get('note').textContent=row.model+' · '+row.run+' · '+(!row.landed?'未确认正常落地，最远距离 '+fmt(row.max_range):row.facade_cells&&Math.min(...Object.values(row.facade_cells))<40?'楼体深度数据不足。':row.code?'任务提前结束，请查看任务记录。':row.passed?'已完成主管绕行和返航。':'已结束飞行，部分误差超出验收线。');
+ get('files').innerHTML=Object.entries(row.files).map(([k,v])=>'<a href="'+v+'">'+k+'</a>').join('');
+ draw()
+}
+function draw(){
+ const pts=row.track.flat().map(p=>p.slice(1)).concat(row.outline),extent=j=>{let a=pts.map(p=>p[j]);return [Math.min(...a),Math.max(...a)]};
+ const [l,r]=extent(0),[b,t]=extent(1),s=Math.min(632/(r-l),385/(t-b)),x=u=>350+(u-(l+r)/2)*s,y=v=>220-(v-(t+b)/2)*s;
+ let end=row.track[0].at(-1)[0],time=end*slider.value/1000;
+ get('clock').textContent=time.toFixed(1)+' / '+end.toFixed(1)+' s';
+ const xy=p=>x(p[0])+','+y(p[1]);
+ let g='<defs><pattern id="grid" width="'+s+'" height="'+s+'" patternUnits="userSpaceOnUse"><path d="M0 '+s+'V0H'+s+'" fill="none" stroke="#234055"/></pattern></defs><rect width="700" height="445" fill="url(#grid)"/><polygon points="'+row.outline.map(xy).join(' ')+'" fill="#a2cce610" stroke="#aec8dc" stroke-width="1.6" stroke-dasharray="6 6"/>';
+ row.track.forEach((tr,i)=>{let a=tr.filter(p=>p[0]<=time).map(p=>p.slice(1)),c=i?'#51e4cb':'#f7b75b';if(!a.length)return;
+ g+='<polyline points="'+a.map(xy).join(' ')+'" fill="none" stroke="'+c+'" stroke-width="'+(i?2:4)+'"/><circle cx="'+x(a.at(-1)[0])+'" cy="'+y(a.at(-1)[1])+'" r="'+(i?4:7)+'" fill="'+c+'"/>'});
+ row.corners.forEach(([u,a,b],i)=>{if(u<=time)g+='<circle cx="'+x(a)+'" cy="'+y(b)+'" r="6" stroke="white" fill="#10283c"/><text x="'+(x(a)+9)+'" y="'+(y(b)-6)+'" fill="white">'+(i+1)+'</text>'});
+ get('plot').innerHTML=g+'<path d="M'+x(0)+' '+y(0)+'m-9 0h18m-9 -9v18" stroke="white" stroke-width="2"/><text x="6" y="438" fill="#afc6d7" font-size="13">每格 1 m　↑ Y　→ X</text>'
+}
+slider.oninput=draw;data.forEach((r,i)=>{let b=document.createElement('button');b.textContent=(i+1)+'　住宅 '+r.asset.slice(-1)+(r.passed?' ✓':' ×');b.onclick=()=>show(i);get('runs').appendChild(b)});show(Math.max(0,data.map(r=>r.passed).lastIndexOf(true)<0?data.length-1:data.map(r=>r.passed).lastIndexOf(true)))
+</script></html>
